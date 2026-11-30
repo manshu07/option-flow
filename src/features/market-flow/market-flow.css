@@ -564,6 +564,12 @@
 .mf-strip__tick { font-size: 10px; fill: var(--text-muted); font-variant-numeric: tabular-nums; }
 .mf-strip__side { display: grid; align-content: center; gap: 1px; min-width: 0; font-size: 11px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .mf-strip__side > span { overflow: hidden; text-overflow: ellipsis; }
+/* Owner 2026-11-30: the up/flat/down counts must read at a glance on the desktop
+   diagram — a full row, larger than the surrounding strip text, never ellipsized. */
+.mf-strip__counts { display: inline-flex; align-items: baseline; gap: 7px; overflow: visible; font-size: 14px; }
+.mf-strip__counts .mf-strip__sep { color: var(--text-muted); font-weight: 400; }
+.mf-strip__counts .mf-strip__flat { color: var(--text-muted); }
+.mf-strip__counts .mf-strip__total { color: var(--text-muted); font-weight: 400; font-size: 11.5px; margin-left: 2px; }
 .mf-strip__sec { font-weight: 500; color: var(--text-muted); }
 .mf-strip__sec b { font-weight: 600; color: var(--text); }
 

@@ -295,7 +295,8 @@ describe('the wide desktop diagram', () => {
     expect(container.querySelector('.mf-dg__conn.is-up')!.getAttribute('d')).toMatch(/C/);
     expect(screen.getByRole('button', { name: /^Financial Services: median/ })).toHaveClass('mf-pill');
     // The count sits in its own span (it pops when it changes), so match the whole label.
-    expect(screen.getByText((_, el) => el?.tagName === 'B' && el.textContent === '▲ Bullish 6')).toBeInTheDocument();
+    expect(screen.getByText((_, el) => el?.tagName === 'B' && el.textContent === '▲ Up 6')).toBeInTheDocument();
+    expect(screen.getByText((_, el) => el?.tagName === 'B' && el.textContent === '▼ Down 5')).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/\bpick|R:R|\brisk\b|\btrade\b|unlock/i);
   });
 

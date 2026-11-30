@@ -598,7 +598,14 @@ const FlowStrip = memo(function FlowStrip({ flow, status, width }: { flow: Marke
         <text className="mf-strip__tick" x={x0 + w} y={61} textAnchor="end">{pctText(reach, 1)}</text>
       </svg>
       <div className="mf-strip__side">
-        <span><b className="mf-tone is-bullish">▲ Bullish <span key={flow.bullish.length} className="mf-pop">{flow.bullish.length}</span></b>  <b className="mf-tone is-bearish">▼ Bearish <span key={flow.bearish.length} className="mf-pop">{flow.bearish.length}</span></b></span>
+        <span className="mf-strip__counts" aria-label={`${flow.bullish.length} up, ${flow.rangebound.length} flat, ${flow.bearish.length} down of ${flow.bullish.length + flow.rangebound.length + flow.bearish.length}`}>
+          <b className="mf-tone is-bullish">▲ Up <span key={`u${flow.bullish.length}`} className="mf-pop">{flow.bullish.length}</span></b>
+          <span className="mf-strip__sep">·</span>
+          <b className="mf-strip__flat">○ Flat <span key={`f${flow.rangebound.length}`} className="mf-pop">{flow.rangebound.length}</span></b>
+          <span className="mf-strip__sep">·</span>
+          <b className="mf-tone is-bearish">▼ Down <span key={`d${flow.bearish.length}`} className="mf-pop">{flow.bearish.length}</span></b>
+          <span className="mf-strip__total">of {flow.bullish.length + flow.rangebound.length + flow.bearish.length}</span>
+        </span>
         {lead && <span className="mf-strip__sec">Leading <b>{lead.label}</b> {pctText(lead.changePct)}</span>}
         {lag && lag !== lead && <span className="mf-strip__sec">Lagging <b>{lag.label}</b> {pctText(lag.changePct)}</span>}
       </div>
