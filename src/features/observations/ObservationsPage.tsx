@@ -495,6 +495,16 @@ export const Card = memo(function Card({ card, spots, futuresTicks, optionTicks 
         <div className="is-up"><dt>TGT1 {Number.isFinite(card.entry) && card.entry > 0 ? `+${Math.round((card.tgt1 / card.entry - 1) * 100)}%` : ''} · {card.levelsBasis ?? 'fixed'}</dt><dd>{priceText(card.tgt1)}</dd></div>
         <div className="is-up"><dt>TGT2 {Number.isFinite(card.entry) && card.entry > 0 ? `+${Math.round((card.tgt2 / card.entry - 1) * 100)}%` : ''}</dt><dd>{priceText(card.tgt2)}</dd></div>
       </dl>
+      {/* R3 time-stop (architect review 2026-11-30): after 13:30 the remaining-day
+          p70 favourable move is only ~0.54% (TITAN entry-time distribution) — a
+          late card must state its exit deadline instead of bleeding theta. */}
+      {(() => {
+        const ist = new Date(card.at + 5.5 * 3600_000);
+        const minutes = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+        return minutes >= 13 * 60 + 30 && minutes < 15 * 60 + 30
+          ? <p className="obs-card__timestop">⏱ Time-stop: exit by 14:45 if TGT1 not hit (late entry — thin remaining move)</p>
+          : null;
+      })()}
       <p className="obs-card__pcr">{formatPcrContext(card.pcrAtEntry, card.pcrShift)}</p>
       <p className="obs-card__walls">
         {card.support && <span>support {card.support.strike} PE ({(card.support.oi / 1_000_000).toFixed(1)}M{card.support.changePct != null ? ` ${card.support.changePct >= 0 ? '+' : ''}${card.support.changePct.toFixed(2)}%` : ''})</span>}
