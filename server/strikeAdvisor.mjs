@@ -1197,7 +1197,21 @@ export async function runAdvisor(market, { obsPath, watches, now = Date.now(), l
     if (cards.length) {
       const existing = loadObservations(obsPath);
       const existingByKey = new Map(existing.map(card => [observationKey(card), card]).filter(([key]) => Boolean(key)));
-      const freshCards = dedupeObservations(cards);
+      // NEVER re-emit an existing key (owner 2026-11-30, HAL/GODFRYPHLP day: each
+      // pass re-emitted fresh objects that replaced the stored card — strikes
+      // drifted 1900→1920, pricing was re-stamped, flags like levelsFlagged and
+      // the live ctePath were wiped, and every guard on the stored card died).
+      // Only genuinely NEW keys are added; the sole allowed replacement is the
+      // early→model upgrade on the same key.
+      const upgradesWanted = new Set(
+        [...existingByKey.values()].filter(prior => prior.early).map(prior => observationKey(prior)).filter(Boolean),
+      );
+      const freshCards = dedupeObservations(cards).filter(card => {
+        const key = observationKey(card);
+        if (!key || !existingByKey.has(key)) return true;
+        const prior = existingByKey.get(key);
+        return Boolean(prior?.early) && !card.early && upgradesWanted.has(key);
+      });
       // Cards of one pass shared a single `at`, so the app's tie-break order
       // drifted from the telegram send order (owner 2026-11-26: "new cards ki
       // sequence change ho gayi"). Give each card its own +1ms creation stamp:
