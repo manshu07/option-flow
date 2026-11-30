@@ -63,8 +63,8 @@ import { capturePreviousOiBaseline, fillMissingPrevOi } from './oiBaseline.mjs';
 import { isFullOptionChainSnapshot, persistFullOptionChainSnapshots } from './optionChainSnapshots.mjs';
 import { createPcrHistory, pcrSnapshot } from './pcrHistory.mjs';
 import { runTriage } from './typesafe.mjs';
-import { loadObservations, runAdvisor, runMcxCards } from './strikeAdvisor.mjs';
-import { runJournal } from './journal.mjs';
+import { loadObservations, runAdvisor, runMcxCards, saveObservations } from './strikeAdvisor.mjs';
+import { resolveCard, runJournal } from './journal.mjs';
 import { archiveRequestAsync, createArchiveService, listReplayDays, readArchiveFuturesFallback, readArchiveMinuteFallback } from './archive.mjs';
 import { perfMark, startPerfProbe } from './perfProbe.mjs';
 import { filterLiveExpiries, getLatestTradingSessionDate, getPreviousTradingDay, isMarketSessionTime, isTradingDay, marketCloseMinuteFor, marketParts, marketSessionBounds, sessionFor } from '../src/lib/marketSession.ts';
@@ -314,6 +314,45 @@ function persistLevelHit(fireKey) {
     fs.writeFileSync(levelHitsFiredPath, JSON.stringify({ dayKey: dayKeyFor(Date.now()), keys: [...levelHitsFired].slice(-800) }));
   } catch { /* persistence must never break sending */ }
 }
+// Live provisional outcome pass (owner 2026-11-30: "cards generate hote hi uska
+// status ya live price update nahi hota") — the journal only grades AFTER close
+// (`skipped: before close`), so a session-time SL/TGT1 hit never showed on the
+// card. Each build pass re-runs the SAME journal resolver over today's captured
+// minutes and writes a provisional outcome the close-time journal then re-grades
+// with full follow-through. Minute files are parsed once and cached.
+const liveMinuteCache = new Map();
+let liveMinuteCacheDate = null;
+async function updateLiveOutcomes(session) {
+  const obsPath = path.join(DATA_DIR, 'observations.json');
+  const cards = loadObservations(obsPath);
+  const open = cards.filter(c => c.date === session
+    && (!c.outcome || c.outcome.provisional || c.outcome.status === 'open'));
+  if (!open.length) return;
+  if (liveMinuteCacheDate !== session) { liveMinuteCache.clear(); liveMinuteCacheDate = session; }
+  const minutes = readMinutes(session) ?? [];
+  const snapshots = [];
+  for (const entry of minutes) {
+    const hhmm = String(entry?.[0] ?? '').padStart(4, '0');
+    if (!liveMinuteCache.has(hhmm)) {
+      try { liveMinuteCache.set(hhmm, await readJournalMinute(session, hhmm)); }
+      catch { liveMinuteCache.set(hhmm, null); }
+    }
+    const snapshot = liveMinuteCache.get(hhmm);
+    if (snapshot) snapshots.push(snapshot);
+  }
+  let changed = false;
+  for (const card of open) {
+    if (card.outcome && !card.outcome.provisional && card.outcome.status !== 'open') continue;
+    const result = resolveCard(card, snapshots);
+    if (result && ['sl', 'tgt1', 'tgt2'].includes(result.status)) {
+      card.outcome = { ...result, provisional: true };
+      changed = true;
+      log(`live outcome: ${card.symbol} ${card.strike}${card.side} → ${result.status}`);
+    }
+  }
+  if (changed) saveObservations(obsPath, cards);
+}
+
 async function checkLevelHits(session, at) {
   // Alerts are a market-hours feature: after close the LTP freezes and a restart
   // clears the fired-set — without this guard every refixed level re-fires at night.
@@ -589,6 +628,7 @@ async function build() {
     const file = { ...enriched.market, minutes };
     state.latest = file;
     if (nseOpen) checkLevelHits(session, at)?.catch?.(() => {});
+    if (nseOpen) void updateLiveOutcomes(session, at)?.catch?.(error => log('live outcome pass failed:', String(error?.message || error)));
     state.latestJson = JSON.stringify(file);
     fs.mkdirSync(SCAN_DIR, { recursive: true });
     fs.writeFileSync(path.join(SCAN_DIR, 'latest.json'), state.latestJson);

@@ -57,8 +57,13 @@ for (const sym of symbols) {
     const candles = parseTodayIntraday(payload, session).filter(c => Number.isFinite(c.at) && c.close > 0);
     const file = path.join(ROOT, 'server', 'data', 'dhan', session, 'futures', `${sym}.json`);
     if (!candles.length) { console.log(`${sym}: REST returned 0 candles`); failedList.push(sym); continue; }
-    const persisted = JSON.parse(fs.readFileSync(file, 'utf8'));
+    // Missing file (owner 2026-11-30: "sare backfill ho jaye. ek bhi na chute") —
+    // create it fresh instead of only merging into an existing capture.
+    const persisted = fs.existsSync(file)
+      ? JSON.parse(fs.readFileSync(file, 'utf8'))
+      : { symbol: sym, session, months: [{ date: session, candles: [] }] };
     persisted.months ??= [{ candles: [] }];
+    persisted.months[0].date ??= session;
     const store = persisted.months[0].candles;
     const byAt = new Map(store.map(c => [c.at, c]));
     for (const c of candles) {
