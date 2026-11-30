@@ -1202,6 +1202,16 @@ export async function runAdvisor(market, { obsPath, watches, now = Date.now(), l
         // on every pass because the replacement stamped a new `at`.
         const prior = existingByKey.get(observationKey(card));
         card.at = prior ? prior.at : now + index;
+        // KEEP the original traded pricing when a key is re-emitted (owner
+        // 2026-11-30: a restart re-priced GODFRYPHLP entry 121→101.35 while the
+        // journal still graded from 09:37 — the stop never traded but "hit").
+        // The re-emitted levels describe a price that never existed at the
+        // card's own timestamp, so every grading field stays as first issued.
+        if (prior) {
+          for (const field of ['entry', 'sl', 'tgt1', 'tgt2', 'levelsBasis']) {
+            if (Number.isFinite(prior[field]) || typeof prior[field] === 'string') card[field] = prior[field];
+          }
+        }
       });
       const existingKeys = new Set(existing.map(observationKey).filter(Boolean));
       // A model card that lands on a key an early signal already holds is a
