@@ -489,9 +489,11 @@ export const Card = memo(function Card({ card, spots, futuresTicks, optionTicks 
       <CardLive card={card} spots={spots} futuresTick={futuresTicks[card.symbol]} optionTick={optionTicks[optionKey]} closes={closes} zone={zone} />
       <dl className="obs-card__levels">
         <div><dt>Entry</dt><dd>~{priceText(card.entry)}</dd></div>
-        <div className="is-down"><dt>SL −45%</dt><dd>{priceText(card.sl)}</dd></div>
-        <div className="is-up"><dt>TGT1 +55%</dt><dd>{priceText(card.tgt1)}</dd></div>
-        <div className="is-up"><dt>TGT2 +90%</dt><dd>{priceText(card.tgt2)}</dd></div>
+        {/* Actual implied percentages from the stored levels — Kilo review 2026-11-30:
+            the old hardcoded −45/+55 labels lied on adaptive cards. */}
+        <div className="is-down"><dt>SL {Number.isFinite(card.entry) && card.entry > 0 ? `${Math.round((card.sl / card.entry - 1) * 100)}%` : ''} · {card.levelsBasis ?? 'fixed'}</dt><dd>{priceText(card.sl)}</dd></div>
+        <div className="is-up"><dt>TGT1 {Number.isFinite(card.entry) && card.entry > 0 ? `+${Math.round((card.tgt1 / card.entry - 1) * 100)}%` : ''} · {card.levelsBasis ?? 'fixed'}</dt><dd>{priceText(card.tgt1)}</dd></div>
+        <div className="is-up"><dt>TGT2 {Number.isFinite(card.entry) && card.entry > 0 ? `+${Math.round((card.tgt2 / card.entry - 1) * 100)}%` : ''}</dt><dd>{priceText(card.tgt2)}</dd></div>
       </dl>
       <p className="obs-card__pcr">{formatPcrContext(card.pcrAtEntry, card.pcrShift)}</p>
       <p className="obs-card__walls">

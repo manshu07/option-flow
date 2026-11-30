@@ -589,6 +589,7 @@ export async function runJournal({ obsPath, readMinute, readFuturesSnapshot = ()
   const resolvedByDate = new Map();
   let written = 0;
   const updates = new Map();
+  const reResolvedKeys = new Set();
   const updated = cards.map(card => {
     const swing = swingResults.get(journalCardKey(card));
     if (swing) {
@@ -627,7 +628,15 @@ export async function runJournal({ obsPath, readMinute, readFuturesSnapshot = ()
     // empty raw reader or load a whole archive in the API process.
     if (card.outcome && !snapshots.length) return card;
     if (!snapshots.length && mismatchedSnapshotDates.has(card.date)) return card;
-    const result = card.outcome ?? resolveCard(card, snapshots) ?? emptyOpen(card, snapshots, now);
+    // Provisional outcomes are NEVER trusted as final (architect + Kilo review
+    // 2026-11-30: `card.outcome ?? resolveCard` let a stale/wrongly-sized
+    // provisional stand). Re-resolve independently from the full session path;
+    // only a final (non-provisional) outcome is taken as-is.
+    const provisional = Boolean(card.outcome?.provisional);
+    const result = (!card.outcome || provisional)
+      ? resolveCard(card, snapshots) ?? card.outcome ?? emptyOpen(card, snapshots, now)
+      : card.outcome;
+    const reResolved = provisional && result !== card.outcome;
     const followThrough = followThroughComplete
       ? result.followThrough
       : trackCardFollowThrough(card, snapshots, { futuresCandles: futuresByCard.get(`${card.symbol}|${card.date}`) });
@@ -637,15 +646,17 @@ export async function runJournal({ obsPath, readMinute, readFuturesSnapshot = ()
       ...(followThrough ? { followThrough } : {}),
     };
     const noiseStopChanged = typeof taggedResult.noiseStop === 'boolean' && typeof card.outcome?.noiseStop !== 'boolean';
-    if (card.outcome && followThroughComplete && !noiseStopChanged) return card;
+    if (card.outcome && !reResolved && followThroughComplete && !noiseStopChanged) return card;
     written++;
+    const finalOutcome = reResolved ? { ...enriched, provisional: undefined } : enriched;
     if (!card.outcome && result.status !== 'open') {
       const dateCards = resolvedByDate.get(card.date) ?? [];
       dateCards.push({ ...card, outcome: result });
       resolvedByDate.set(card.date, dateCards);
     }
-    updates.set(journalCardKey(card), enriched);
-    return { ...card, outcome: enriched };
+    updates.set(journalCardKey(card), finalOutcome);
+    reResolvedKeys.add(journalCardKey(card));
+    return { ...card, outcome: finalOutcome };
   });
 
   if (written) {
@@ -658,6 +669,9 @@ export async function runJournal({ obsPath, readMinute, readFuturesSnapshot = ()
         const latest = store.cards.map(card => {
           const enriched = updates.get(journalCardKey(card));
           if (!enriched) return card;
+          // A re-resolved provisional outcome REPLACES the stored one wholesale
+          // — its whole point is to correct a stale/wrongly-sized provisional.
+          if (reResolvedKeys.has(journalCardKey(card))) return { ...card, outcome: enriched };
           const followThroughComplete = card.outcome?.followThrough?.version === 1 && card.outcome.followThrough.coverage !== 'missing';
           const updateFollowThrough = Boolean(enriched.followThrough) && !followThroughComplete;
           const updateNoiseStop = typeof enriched.noiseStop === 'boolean' && typeof card.outcome?.noiseStop !== 'boolean';
