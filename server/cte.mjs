@@ -122,3 +122,36 @@ export function cteForCard(snapshot, { session, bias }) {
     return { enough: false, score: null, grade: null, action: 'CTE unavailable' };
   }
 }
+
+/** Record an advisory CTE sample without changing outcome or pricing fields. */
+export function recordCtePath(card, cte, at, limit = 96) {
+  if (!card || !cte || !Number.isFinite(at)) return false;
+  if (cte.enough !== true || !Number.isFinite(cte.score)) {
+    if (card.cte == null) { card.cte = cte; return true; }
+    return false;
+  }
+
+  let changed = false;
+  if (JSON.stringify(card.cte ?? null) !== JSON.stringify(cte)) {
+    card.cte = cte;
+    changed = true;
+  }
+  const path = Array.isArray(card.ctePath) ? [...card.ctePath] : [];
+  const maxEntries = Number.isSafeInteger(limit) && limit > 0 ? limit : 96;
+  const last = path.at(-1);
+  if (last?.score === cte.score) {
+    if (last.t !== at || last.grade !== cte.grade) {
+      path[path.length - 1] = { ...last, t: at, grade: cte.grade ?? '—' };
+      changed = true;
+    }
+  } else {
+    path.push({ t: at, score: cte.score, grade: cte.grade ?? '—' });
+    changed = true;
+  }
+  if (path.length > maxEntries) {
+    path.splice(0, path.length - maxEntries);
+    changed = true;
+  }
+  if (!Array.isArray(card.ctePath) || changed) card.ctePath = path;
+  return changed;
+}

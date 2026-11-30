@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { mcxCards, runMcxCards } from './strikeAdvisor.mjs';
 import { resolveMcxCard } from './journal.mjs';
 
@@ -102,14 +104,18 @@ describe('resolveMcxCard', () => {
 describe('runMcxCards', () => {
   it('persists MCX cards into the store and dedupes on rerun', async () => {
     const market = { series: [mcxSeries('NATURALGAS', 30_200, 29_986)] };
-    const obsPath = '/tmp/mcx-cards-test.json';
-    writeFileSync(obsPath, JSON.stringify({ cards: [] }));
-    const first = await runMcxCards(market, { obsPath, date: DATE, now: NOW, readFuturesSnapshot });
-    const second = await runMcxCards(market, { obsPath, date: DATE, now: NOW + 1000, readFuturesSnapshot });
-    expect(first.written).toBe(1);
-    expect(second.written).toBe(0);
-    const saved = JSON.parse(readFileSync(obsPath, 'utf8'));
-    expect(saved.cards.filter(card => card.exchange === 'MCX').length).toBe(1);
-    unlinkSync(obsPath);
+    const dir = mkdtempSync(join(tmpdir(), 'mcx-cards-test-'));
+    const obsPath = join(dir, 'observations.json');
+    try {
+      writeFileSync(obsPath, JSON.stringify({ cards: [] }));
+      const first = await runMcxCards(market, { obsPath, date: DATE, now: NOW, readFuturesSnapshot });
+      const second = await runMcxCards(market, { obsPath, date: DATE, now: NOW + 1000, readFuturesSnapshot });
+      expect(first.written).toBe(1);
+      expect(second.written).toBe(0);
+      const saved = JSON.parse(readFileSync(obsPath, 'utf8'));
+      expect(saved.cards.filter(card => card.exchange === 'MCX').length).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

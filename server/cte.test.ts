@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeCte, cteForCard, inSession, liveCandles, toBars } from './cte.mjs';
+import { computeCte, cteForCard, inSession, liveCandles, recordCtePath, toBars } from './cte.mjs';
 
 const MIN = 60_000;
 const nine15 = Date.parse('2026-11-30T09:15:00+05:30');
@@ -91,5 +91,46 @@ describe('cteForCard', () => {
     const r = cteForCard(null, { session: '2026-11-30', bias: 'bullish' });
     expect(r.enough).toBe(false);
     expect(r.score).toBeNull();
+  });
+});
+
+describe('recordCtePath', () => {
+  it('records a futures up-to-down score path, caps at 96 and leaves outcome/pricing untouched', () => {
+    const date = '2026-11-30';
+    const up = upCandles(100);
+    const down = Array.from({ length: 200 }, (_, index) => {
+      const bar = Math.floor(index / 5);
+      const close = 119.5 - (bar + 1) * 0.75;
+      return { at: nine15 + (up.length + index) * MIN, open: close + 0.2, high: close + 0.6, low: close - 0.3, close, volume: 200 };
+    });
+    const rising = cteForCard({ symbol: 'NIFTY', session: date, months: [{ date, prevClose: 100, candles: up }] }, { session: date, bias: 'bullish' });
+    const falling = cteForCard({ symbol: 'NIFTY', session: date, months: [{ date, prevClose: 100, candles: [...up, ...down] }] }, { session: date, bias: 'bullish' });
+    expect(rising.enough).toBe(true);
+    expect(falling.enough).toBe(true);
+    expect(falling.score).toBeLessThan(rising.score);
+
+    const outcome = { status: 'open', provisional: true, r: null };
+    const card: any = { id: 'NIFTY|2026-11-30', entry: 100, sl: 55, tgt1: 155, tgt2: 190, outcome };
+    expect(recordCtePath(card, rising, nine15 + up.length * MIN)).toBe(true);
+    expect(recordCtePath(card, falling, nine15 + (up.length + down.length) * MIN)).toBe(true);
+    expect(card.ctePath.map(point => point.score)).toEqual([rising.score, falling.score]);
+    expect(card.outcome).toBe(outcome);
+    expect(card).toMatchObject({ entry: 100, sl: 55, tgt1: 155, tgt2: 190 });
+
+    const capped: any = { id: 'CAP|2026-11-30', outcome };
+    for (let score = 0; score < 100; score++) recordCtePath(capped, { enough: true, score, grade: 'A', action: 'hold' }, nine15 + score);
+    expect(capped.ctePath).toHaveLength(96);
+    expect(capped.ctePath[0].t).toBe(nine15 + 4);
+    expect(capped.ctePath.at(-1).t).toBe(nine15 + 99);
+  });
+
+  it('updates the last timestamp for the same score and preserves a prior label while warming', () => {
+    const card: any = { id: 'BANKNIFTY|2026-11-30', outcome: { status: 'open' }, cte: { enough: true, score: 4, grade: 'B', action: 'hold' } };
+    recordCtePath(card, card.cte, nine15);
+    recordCtePath(card, { enough: true, score: 4, grade: 'B', action: 'hold' }, nine15 + MIN);
+    expect(card.ctePath).toEqual([{ t: nine15 + MIN, score: 4, grade: 'B' }]);
+    const prior = card.cte;
+    expect(recordCtePath(card, { enough: false, score: null, grade: null, action: 'warming' }, nine15 + 2 * MIN)).toBe(false);
+    expect(card.cte).toBe(prior);
   });
 });

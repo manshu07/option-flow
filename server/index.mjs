@@ -52,6 +52,7 @@ import { participation } from './participation.mjs';
 import { hoursLeft, tokenReminder } from './tokenWatch.mjs';
 import { formatHistoryRefreshSummary, futureCaptureBelowCoverage, historyRefreshDue, runHistoryRefresh, istParts } from './historyRefresh.mjs';
 import { mcxEveningBrief, mcxWatchPoll } from './mcx.mjs';
+import { cteForCard, recordCtePath } from './cte.mjs';
 import { sendTelegram } from './telegram.mjs';
 import { activeChatIds, loadSubscribers, pollCommands } from './subscribers.mjs';
 import { sectorMapFromUnderlyings } from './orbModel.mjs';
@@ -322,7 +323,7 @@ function persistLevelHit(fireKey) {
 // with full follow-through. Minute files are parsed once and cached.
 const liveMinuteCache = new Map();
 let liveMinuteCacheDate = null;
-async function updateLiveOutcomes(session) {
+async function updateLiveOutcomes(session, at = Date.now()) {
   const obsPath = path.join(DATA_DIR, 'observations.json');
   const cards = loadObservations(obsPath);
   const open = cards.filter(c => c.date === session
@@ -349,6 +350,19 @@ async function updateLiveOutcomes(session) {
       changed = true;
       log(`live outcome: ${card.symbol} ${card.strike}${card.side} → ${result.status}`);
     }
+  }
+  // CTE is advisory futures context only. Reuse the same session futures
+  // snapshots as the fresh-card label; never touch the journal outcome or its
+  // entry/SL/target prices while sampling the live trail.
+  const futuresBySymbol = new Map();
+  for (const card of open) {
+    if (card.date !== session || (card.outcome && !card.outcome.provisional && card.outcome.status !== 'open')) continue;
+    if (!futuresBySymbol.has(card.symbol)) {
+      try { futuresBySymbol.set(card.symbol, await futuresFor(card.symbol, session)); }
+      catch { futuresBySymbol.set(card.symbol, null); }
+    }
+    const cte = cteForCard(futuresBySymbol.get(card.symbol), { session, bias: card.bias });
+    if (recordCtePath(card, cte, at)) changed = true;
   }
   if (changed) saveObservations(obsPath, cards);
 }
