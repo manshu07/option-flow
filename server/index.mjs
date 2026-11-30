@@ -114,7 +114,24 @@ const BOOTED_AT = Date.now();
 
 /** Expiries are read once a session: they change only when a contract lists or expires. */
 const ladderCache = { session: '', bySymbol: new Map() };
-const state = { ready: false, building: false, latestJson: null, latest: null, lastBuild: null, lastError: null };
+const state = { ready: false, building: false, latestJson: null, latest: null, lastBuild: null, lastError: null, warmingUp: false };
+// BOOT HYDRATION (owner 2026-11-30 "esa hona hi nahi chahiye" — a first-minute
+// visitor must never see an empty board): the first live build after a restart
+// can take minutes (option-chain warm-up, boot backfill 429 rests). Until it
+// lands, serve the newest stored snapshot — even a previous session's — with a
+// warmingUp flag; the client's behind-chip already labels it.
+try {
+  const hydrateJson = JSON.parse(fs.readFileSync(path.join(SCAN_DIR, 'latest.json'), 'utf8'));
+  if (Array.isArray(hydrateJson.series) && hydrateJson.series.length && hydrateJson.date) {
+    const ageDays = (Date.now() - Date.parse(`${hydrateJson.date}T15:40:00+05:30`)) / 86_400_000;
+    if (ageDays <= 4) {
+      state.latestJson = hydrateJson;
+      state.latest = { at: hydrateJson.t, count: hydrateJson.series.length };
+      state.warmingUp = true;
+      log(`boot hydrated market snapshot from ${hydrateJson.date} (${hydrateJson.series.length} series) — first live build will replace it`);
+    }
+  }
+} catch { /* no stored snapshot — first ever boot */ }
 // Near-chain PCR deltas for momentum early-card filtering, isolated to each session.
 const pcrHistory = createPcrHistory(100);
 const alertState = new Map();
@@ -578,6 +595,7 @@ async function build() {
     if (!mcxOpen) queueClosedSessionArchives(session, at);
     state.lastBuild = { at, ms: Date.now() - started, series: capturedSeries.length, failed: failed.length, failedSymbols: failed.slice(0, 20), firstError };
     state.lastError = null;
+    state.warmingUp = false;
     log(`market file: ${capturedSeries.length} series, ${failed.length} failed, ${Date.now() - started} ms${firstError ? ` (first error: ${firstError})` : ''}`);
     if (nseOpen && process.env.TELEGRAM_BOT_TOKEN && isTradingDay(at)) {
       const gapDate = gapOpenDue(at, alertDigestState.gapOpenDay ?? null);
@@ -1129,7 +1147,11 @@ async function futuresWarmPass() {
         { exchange: 'NSE', session: nseSession, symbols: universe.filter(u => !isMcxUnderlying(u)), run: isMarketSessionTime(at, 'NSE'), postClose: false },
         { exchange: 'MCX', session: mcxSession, symbols: universe.filter(isMcxUnderlying), run: mcxOpen || mcxPostClose, postClose: !mcxOpen },
       ];
-      for (const job of backfillJobs) {
+      // BOOT_BACKFILL=0 skips the boot-time crawl (owner 2026-11-30: it 429-rested
+      // the whole API and blocked every market-file build pass at open).
+      if (process.env.BOOT_BACKFILL === '0') {
+        log('boot futures backfill skipped (BOOT_BACKFILL=0)');
+      } else for (const job of backfillJobs) {
         if (!job.run || !job.symbols.length) continue;
         const backfill = await provider.backfillTodayFutures(job.session, {
           symbols: job.symbols.map(u => u.symbol), exchange: job.exchange, postClose: job.postClose,
