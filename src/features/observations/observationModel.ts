@@ -292,7 +292,7 @@ export type ObservationPcrFilter = 'all' | 'lt1' | 'gte1';
  */
 export function filterObservationCards<T extends ObservationIdentity & { early?: 'build-fast' | 'momentum' | 'mcx' | null; quality?: number | null; pcrAtEntry?: number | null; strike?: number | null; side?: string | null; expiry?: string | null; exchange?: string | null }>(
   cards: readonly T[],
-  { signal = 'all', confidence = 'all', pcr = 'all', query = '', exchange = 'all' }: { signal?: ObservationSignal; confidence?: ObservationConfidence; pcr?: ObservationPcrFilter; query?: string; exchange?: string } = {},
+  { signal = 'all', confidence = 'all', pcr = 'all', query = '', exchange = 'NSE' }: { signal?: ObservationSignal; confidence?: ObservationConfidence; pcr?: ObservationPcrFilter; query?: string; exchange?: string } = {},
 ): T[] {
   const floor = confidence === 'all' ? null : Number(confidence) / 100;
   const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -300,7 +300,9 @@ export function filterObservationCards<T extends ObservationIdentity & { early?:
     const isEarly = Boolean(card.early);
     if (signal === 'early' && !isEarly) return false;
     if (signal === 'jev' && isEarly) return false;
-    if (exchange !== 'all' && ((card.exchange ?? 'NSE') !== exchange)) return false;
+    // Exchange separation (owner 2026-11-30): MCX cards appear ONLY under the
+    // MCX filter — NSE/BSE never mixes MCX in. The old 'all' view is gone.
+    if ((card.exchange ?? 'NSE') !== exchange) return false;
     if (pcr === 'lt1' && !(finite(card.pcrAtEntry) && card.pcrAtEntry < 1)) return false;
     if (pcr === 'gte1' && !(finite(card.pcrAtEntry) && card.pcrAtEntry >= 1)) return false;
     if (floor != null) {

@@ -82,7 +82,7 @@ const OWNER_DISCLAIMER = '🎓 educational captured market data only · not inve
 const WORKERS = 8;
 /** A futures read is kept this long: the page asks again every two minutes. */
 const FUTURES_KEEP_MS = 60_000;
-const DEFAULT_MCX_SYMBOLS = ['GOLD', 'SILVER', 'NATURALGAS', 'GOLDM', 'SILVERM', 'NATURALGASM'];
+const DEFAULT_MCX_SYMBOLS = ['GOLD', 'SILVER', 'NATURALGAS', 'CRUDEOIL', 'GOLDM', 'SILVERM', 'NATURALGASM', 'CRUDEOILM'];
 
 const log = (...args) => console.log(new Date().toISOString(), ...args);
 

@@ -577,7 +577,7 @@ export function ObservationsPage({ tabs }: { tabs?: ReactNode }) {
   const [signal, setSignal] = useRememberedChoice('observations.signal:v1', SIGNAL_FILTERS, 'all');
   const [confidence, setConfidence] = useRememberedChoice('observations.confidence:v1', CONFIDENCE_FILTERS, 'all');
   const [pcrFilter, setPcrFilter] = useRememberedChoice('observations.pcr:v1', PCR_FILTERS, 'all');
-  const [exchangeFilter, setExchangeFilter] = useRememberedChoice('observations.exchange:v1', ['all', 'NSE', 'MCX'], 'all');
+  const [exchangeFilter, setExchangeFilter] = useRememberedChoice('observations.exchange:v1', ['NSE', 'MCX'], 'NSE');
   const [search, setSearch] = useRemembered('observations.search:v1', raw => (typeof raw === 'string' ? raw : undefined), '');
   const pageSize = Number(pageSizeChoice) || 10;
   const todayDate = marketParts(Date.now()).dateKey;
@@ -644,7 +644,7 @@ export function ObservationsPage({ tabs }: { tabs?: ReactNode }) {
         size="page"
       />
       <CapsuleSegmented
-        options={[{ value: 'all', label: 'All' }, { value: 'NSE', label: 'NSE' }, { value: 'MCX', label: 'MCX' }]}
+        options={[{ value: 'NSE', label: 'NSE' }, { value: 'MCX', label: 'MCX' }]}
         value={exchangeFilter}
         onChange={next => { setExchangeFilter(next); setPage(1); }}
         ariaLabel="Exchange"
