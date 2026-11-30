@@ -88,6 +88,20 @@ export interface ObservationCard {
   oiChangePct: number | null;
   gamma?: ObservationGamma | null;
   atr?: { value: number; barMinutes: number; state: 'compressed' | 'normal' | 'expanded' } | null;
+  /** CTE-lite verdict from futures MAs (owner pine intraday core), null while warming up. */
+  cte?: {
+    enough: boolean;
+    score: number | null;
+    max?: number;
+    grade: 'A' | 'B' | 'C' | 'D' | 'E' | null;
+    action: string;
+    fan?: number;
+    slope?: number;
+    abovePct?: number;
+    gann?: string;
+    higherHighs?: number;
+    bars?: number;
+  } | null;
   outcome?: ObservationOutcome | null;
   disclaimer: string;
 }
@@ -112,6 +126,20 @@ export function formatPcrTable(pcrAtEntry: unknown, pcrShift: unknown): string {
     ? `${pcrShift < 0 ? '−' : pcrShift > 0 ? '+' : ''}${Math.round(Math.abs(pcrShift))}%`
     : '—';
   return `${pcrAtEntry.toFixed(1)} (${shift})`;
+}
+
+/** CTE-lite chip text: grade + signed score, e.g. "CTE A +8/10"; warming cards stay ungraded. */
+export function formatCteLabel(card: { cte?: { enough: boolean; score: number | null; grade: string | null; max?: number } | null } | undefined | null): string {
+  const cte = card?.cte;
+  if (!cte || !cte.enough) return 'CTE warming';
+  const score = finite(cte.score) ? cte.score : null;
+  return `CTE ${cte.grade ?? '—'} ${score != null ? `${score >= 0 ? '+' : ''}${score}/${cte.max ?? 10}` : ''}`.trim();
+}
+
+/** Trade-readiness wording for the CTE chip title/tooltip. */
+export function formatCteAction(card: { cte?: { enough: boolean; action?: string } | null } | undefined | null): string {
+  const cte = card?.cte;
+  return cte?.enough ? cte.action ?? '' : cte?.action ?? 'CTE unavailable — futures candles still warming';
 }
 
 function timestamp(value: unknown): value is number {

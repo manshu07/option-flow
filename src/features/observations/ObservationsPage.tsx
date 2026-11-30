@@ -8,6 +8,8 @@ import { useRemembered, useRememberedChoice } from '@/lib/remembered';
 import { clockOf } from '../market-flow/marketFlowModel';
 import {
   filterObservationCards,
+  formatCteAction,
+  formatCteLabel,
   formatPcrContext,
   formatPcrTable,
   highestObservedTarget,
@@ -470,6 +472,7 @@ export const Card = memo(function Card({ card, spots, futuresTicks, optionTicks 
         <h3 className="obs-card__symbol">{card.symbol}</h3>
         <span className={`obs-card__contract ${up ? 'is-up' : 'is-down'}`}>{card.strike}{card.side}{expiry ? ` · ${expiry}` : ''}</span>
         <span className={`obs-card__bias ${up ? 'is-up' : 'is-down'}`}>{up ? 'bullish' : 'bearish'} · {card.reEntry ? 'RE-ENTRY' : card.early ? `EARLY (${card.early})` : Number.isFinite(card.quality) ? `quality ${(card.quality * 100).toFixed(0)}%` : 'quality unavailable'}</span>
+        <span className={`obs-card__cte obs-card__cte--${card.cte?.grade?.toLowerCase() ?? 'warming'}`} title={formatCteAction(card)}>{formatCteLabel(card)} — {formatCteAction(card)}</span>
         <time className="obs-card__time" dateTime={Number.isFinite(card.at) ? new Date(card.at).toISOString() : undefined}>
           {stamped ? `${stamped.date} · ${stamped.time} IST · ${ageLabel(card.at, Date.now())}` : 'Timestamp unavailable'}
         </time>
@@ -506,7 +509,7 @@ function ObservationTable({ cards, optionTicks }: {
     <div className="observations__table-wrap">
       <table className="observations__table">
         <thead><tr>
-          <th>Time</th><th>Symbol</th><th>Contract</th><th>Expiry</th><th>DTE</th><th>Bias</th><th>Quality</th><th>PCR</th>
+          <th>Time</th><th>Symbol</th><th>Contract</th><th>Expiry</th><th>DTE</th><th>Bias</th><th>Quality</th><th>CTE</th><th>PCR</th>
           <th>Entry</th><th>SL</th><th>TGT1</th><th>TGT2</th><th>Live opt</th><th>Flow</th><th>Status</th>
         </tr></thead>
         <tbody>{cards.map(card => {
@@ -524,6 +527,7 @@ function ObservationTable({ cards, optionTicks }: {
               <td className="is-numeric">{dte ?? '—'}</td>
               <td className={card.bias === 'bullish' ? 'is-up' : 'is-down'}>{card.bias}</td>
               <td className="is-numeric">{card.reEntry ? 'RE-ENTRY' : card.early ? `early · ${card.early}` : Number.isFinite(card.quality) ? `${(card.quality * 100).toFixed(0)}%` : '—'}</td>
+              <td className={`observations__cte observations__cte--${card.cte?.grade?.toLowerCase() ?? 'warming'}`} title={formatCteAction(card)}>{formatCteLabel(card)}</td>
               <td className="is-numeric">{formatPcrTable(card.pcrAtEntry, card.pcrShift)}</td>
               <td className="is-numeric">{priceText(card.entry)}</td>
               <td className="is-numeric">{priceText(card.sl)}</td>

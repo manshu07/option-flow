@@ -286,7 +286,7 @@ describe('ObservationsPage cards and table', () => {
     const table = await screen.findByRole('table');
     expect(screen.getByText('1–10 of 21')).toBeInTheDocument();
     expect(within(table).getAllByRole('columnheader').map(header => header.textContent)).toEqual([
-      'Time', 'Symbol', 'Contract', 'Expiry', 'DTE', 'Bias', 'Quality', 'PCR', 'Entry', 'SL', 'TGT1', 'TGT2', 'Live opt', 'Flow', 'Status',
+      'Time', 'Symbol', 'Contract', 'Expiry', 'DTE', 'Bias', 'Quality', 'CTE', 'PCR', 'Entry', 'SL', 'TGT1', 'TGT2', 'Live opt', 'Flow', 'Status',
     ]);
     expect(within(table).getAllByRole('row')).toHaveLength(11);
     expect(within(table).getByText('16-Nov 10:05')).toBeInTheDocument();
@@ -331,7 +331,7 @@ describe('ObservationsPage cards and table', () => {
     const table = await screen.findByRole('table');
     expect(within(table).getByText('0.9 (−4%)')).toBeInTheDocument();
     expect(within(table).getByText('1.1 (+6%)')).toBeInTheDocument();
-    expect(within(table).getAllByRole('row')[3].querySelectorAll('td')[7]).toHaveTextContent('—');
+    expect(within(table).getAllByRole('row')[3].querySelectorAll('td')[8]).toHaveTextContent('—');
   });
 
   it('clubs page cards by symbol, shows counts/statuses in newest-first order and remembers sections', async () => {

@@ -14,6 +14,7 @@ import { loadLevelGrid, cellFor, pickPairForStrike } from './levelPolicy.mjs';
 import { liveRegime, REGIME_LOOKBACK } from './moveRegime.mjs';
 import { pcrForNearSeries } from './pcrHistory.mjs';
 import { scoreStrikes } from './strikeChoice.mjs';
+import { cteForCard } from './cte.mjs';
 
 const MOVE_STATS_DIR = join(dirname(fileURLToPath(import.meta.url)), 'data', 'move-stats');
 const LEVEL_GRID_DIR = join(dirname(fileURLToPath(import.meta.url)), 'data', 'level-grid');
@@ -929,7 +930,7 @@ async function enrichWithFuturesAtr(cards, { readFuturesSnapshot, sessionDate, n
   return Promise.all(cards.map(async card => {
     try {
       const snapshot = await readFuturesSnapshot(card.symbol, sessionDate);
-      return adaptiveLevels({ ...card, atr: futuresAtr(snapshot, card.symbol, sessionDate, now), strategy: orbStrategy(snapshot, card, now) }, { now, moveStats: loadMoveStats(MOVE_STATS_DIR, card.symbol), levelGrid: loadLevelGrid(LEVEL_GRID_DIR, card.symbol) });
+      return adaptiveLevels({ ...card, atr: futuresAtr(snapshot, card.symbol, sessionDate, now), strategy: orbStrategy(snapshot, card, now), cte: cteForCard(snapshot, { session: sessionDate, bias: card.bias }) }, { now, moveStats: loadMoveStats(MOVE_STATS_DIR, card.symbol), levelGrid: loadLevelGrid(LEVEL_GRID_DIR, card.symbol) });
     } catch (error) {
       log(`advisor ATR unavailable for ${card.symbol}: ${String(error?.message || error)}`);
       return card;
