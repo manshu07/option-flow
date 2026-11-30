@@ -1042,12 +1042,18 @@ export async function runAdvisor(market, { obsPath, watches, now = Date.now(), l
       // the primary store is missing them — the fut-stats store is the sanctioned
       // 467-session history (server/data/fut-stats/<SYM>.json).
       let statsCloses = moveStats?.recentCloses;
-      if (!Array.isArray(statsCloses) || !statsCloses.length) {
-        try {
-          const futStats = JSON.parse(readFileSync(join(process.cwd(), 'server', 'data', 'fut-stats', `${symbol}.json`), 'utf8'));
-          if (Array.isArray(futStats?.recentCloses) && futStats.recentCloses.length) statsCloses = futStats.recentCloses;
-        } catch { /* no fut-stats file — behave as before */ }
-      }
+      // Prefer fut-stats whenever it is NEWER than the move-stats closes (owner
+      // 2026-11-30: index cards starved because move-stats recentCloses EXISTED
+      // but were stale to 2026-11-18 — the old missing-only fallback never
+      // merged the sanctioned bhavcopy history, so liveRegime saw a stale tape
+      // and classified every index "range").
+      try {
+        const futStats = JSON.parse(readFileSync(join(process.cwd(), 'server', 'data', 'fut-stats', `${symbol}.json`), 'utf8'));
+        const futCloses = Array.isArray(futStats?.recentCloses) ? futStats.recentCloses : [];
+        const futLast = futCloses.length ? String(futCloses.at(-1)?.date ?? '') : '';
+        const mvLast = Array.isArray(statsCloses) && statsCloses.length ? String(statsCloses.at(-1)?.date ?? statsCloses.at(-1)) : '';
+        if (futCloses.length && (!mvLast || futLast >= mvLast.slice(0, 10))) statsCloses = futCloses;
+      } catch { /* no fut-stats file — behave as before */ }
       const closes = (Array.isArray(statsCloses) ? statsCloses : [])
         .map(item => Number(item?.close ?? item))
         .filter(value => Number.isFinite(value) && value > 0);
