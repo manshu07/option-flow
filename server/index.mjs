@@ -362,7 +362,11 @@ async function updateLiveOutcomes(session, at = Date.now()) {
   for (const card of open) {
     if (card.date !== session || (card.outcome && !card.outcome.provisional && card.outcome.status !== 'open')) continue;
     if (!futuresBySymbol.has(card.symbol)) {
-      try { futuresBySymbol.set(card.symbol, await futuresFor(card.symbol, session)); }
+      // DISK snapshot, not live futuresFor: capture persists this file every
+      // minute, and the live crawl dies inside Dhan charts-429 rest windows
+      // (2026-11-30 13:00: the whole CTE trail silently recorded nothing for
+      // an entire pass while /charts rested). Disk never 429s.
+      try { futuresBySymbol.set(card.symbol, readFutures(SCAN_DIR, session, card.symbol)); }
       catch { futuresBySymbol.set(card.symbol, null); }
     }
     const cte = cteForCard(futuresBySymbol.get(card.symbol), { session, bias: card.bias });
