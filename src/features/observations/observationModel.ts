@@ -92,6 +92,8 @@ export interface ObservationCard {
   strikePickProbability: number;
   /** Put/call OI ratio on the near chain when the card was built. */
   pcrAtEntry?: number | null;
+  /** Level-sizing basis actually used at issue: backtest+decay / history+decay / atr / fixed / decay-too-heavy. */
+  levelsBasis?: string;
   /** Near-chain PCR change over the preceding 15 minutes, in percent. */
   pcrShift?: number | null;
   /** Set on code-computed early cards: build-fast (OI ≥5%) or momentum (OI flat/negative). */
