@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dteBucket, measurePremiumPath, percentile, rowFor, sampleNearAtm } from '../scripts/slNoiseWidth.mjs';
+import { compareWidths, evaluateGate, globalWidths, simulatePolicy } from '../scripts/slWidthPolicy.mjs';
 import { tagNoiseStop } from './journal.mjs';
 import { formatNoiseStopNote } from '../src/features/observations/observationModel';
 
@@ -125,5 +126,61 @@ describe('SL noise width measurements', () => {
       { date: card.date, t: hitAt + 60_000, series: [{ s: card.symbol, e: card.expiry, t: hitAt + 60_000, r: [[card.strike, 0, 101]] }] },
     ];
     expect(tagNoiseStop(card, { status: 'sl', hitAt }, snapshots, { candles: futures, prevClose: 160 }, { coverage: 'partial' }).noiseStop).toBe(false);
+  });
+
+  it('replays stop and target R using the journal risk denominator', () => {
+    const record = {
+      symbol: 'TEST', entry: 100, sl: 55, tgt1: 155,
+      points: [{ at: 0, ltp: 100 }, { at: 60_000, ltp: 54 }, { at: 120_000, ltp: 160 }],
+    };
+    expect(simulatePolicy(record, null)).toMatchObject({ status: 'sl', r: -1 });
+    expect(simulatePolicy(record, 60)).toMatchObject({ status: 'tgt1', r: 0.92 });
+  });
+
+  it('uses the last print of a 5-minute bucket for close5 stops', () => {
+    const record = {
+      symbol: 'TEST', entry: 100, sl: 55, tgt1: 155,
+      points: [{ at: 0, ltp: 100 }, { at: 60_000, ltp: 54 }, { at: 120_000, ltp: 100 }],
+    };
+    expect(simulatePolicy(record, null, { slEval: 'touch' })?.status).toBe('sl');
+    expect(simulatePolicy(record, null, { slEval: 'close5' })).toMatchObject({ status: 'open', r: 0 });
+  });
+
+  it('uses only observed cards to derive p70/p80 widths', () => {
+    const records = [10, 20, 30, 40].map(maePct => ({
+      symbol: 'TEST', sampled: false, entry: 100, sl: 55, tgt1: 155,
+      points: [{ at: 0, ltp: 100 }], maePct,
+    }));
+    records.push({ ...records[0], sampled: true, maePct: 99 });
+    expect(globalWidths(records)).toMatchObject({ cardCount: 4, p70: 31, p80: 34 });
+  });
+
+  it('counts a fixed-width noise recovery avoided by the p80 replay', () => {
+    const maes = [20, 30, 40, 50, 90];
+    const report = {
+      contracts: maes.map((maePct, index) => ({
+        symbol: 'TEST', sampled: false, entry: 100, sl: 55, tgt1: 155, maePct,
+        noiseStopped: index === 3,
+        maeAt: 60_000,
+        points: [
+          { at: 0, ltp: 100 },
+          { at: 60_000, ltp: 100 - maePct },
+          { at: 120_000, ltp: 101 },
+          { at: 180_000, ltp: 100 },
+        ],
+      })),
+    };
+    const comparison = compareWidths(report);
+    expect(comparison.widths.p80).toBe(58);
+    expect(comparison.p80.noiseStopsAvoided).toBe(1);
+  });
+
+  it('enforces every S3 gate condition without relaxing thresholds', () => {
+    const passing = evaluateGate({ cards: 40, current: { netR: 0 }, p80: { netR: 4, slCount: 10, tgt1Count: 20 } });
+    expect(passing).toMatchObject({ pass: true, deltaPerCard: 0.1 });
+    expect(evaluateGate({ cards: 39, current: { netR: 0 }, p80: { netR: 5, slCount: 10, tgt1Count: 20 } }).pass).toBe(false);
+    expect(evaluateGate({ cards: 40, current: { netR: 0 }, p80: { netR: 3.96, slCount: 10, tgt1Count: 20 } }).pass).toBe(false);
+    expect(evaluateGate({ cards: 40, current: { netR: 0 }, p80: { netR: 5, slCount: 9, tgt1Count: 20 } }).pass).toBe(false);
+    expect(evaluateGate({ cards: 40, current: { netR: 0 }, p80: { netR: 5, slCount: 0, tgt1Count: 0 } }).pass).toBe(false);
   });
 });
