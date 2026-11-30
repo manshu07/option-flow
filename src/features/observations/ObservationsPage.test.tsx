@@ -334,6 +334,34 @@ describe('ObservationsPage cards and table', () => {
     expect(within(table).getAllByRole('row')[3].querySelectorAll('td')[8]).toHaveTextContent('—');
   });
 
+  it('shows the recent CTE score trail and flip time in the existing chip and CTE table column', async () => {
+    const cteCard = {
+      ...card,
+      id: 'cte-trail',
+      symbol: 'NIFTY',
+      bias: 'bullish' as const,
+      cte: { enough: true, score: -2, max: 10, grade: 'D' as const, action: 'Hold size; trail the stop.' },
+      ctePath: [
+        { t: Date.parse('2026-11-16T09:45:00+05:30'), score: 9, grade: 'A' },
+        { t: Date.parse('2026-11-16T10:00:00+05:30'), score: 5, grade: 'B' },
+        { t: Date.parse('2026-11-16T10:05:00+05:30'), score: -2, grade: 'D' },
+      ],
+    };
+    responseCards = [cteCard];
+    render(<MemoryRouter><ObservationsPage /></MemoryRouter>);
+    await screen.findByText('1–1 of 1');
+    const cardChip = screen.getByText(/CTE D -2\/10/);
+    expect(cardChip).toHaveTextContent('+9 ↘ +5 ↘ −2');
+    expect(cardChip).toHaveAttribute('title', expect.stringContaining('trend flipped 10:05 IST'));
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Table' }));
+    const table = await screen.findByRole('table');
+    const cteCell = within(table).getByText(/CTE D -2\/10/);
+    expect(cteCell.textContent).toBe('CTE D -2/10');
+    expect(cteCell.textContent).not.toContain('↘');
+    expect(cteCell).toHaveAttribute('title', expect.stringContaining('trend flipped 10:05 IST'));
+  });
+
   it('clubs page cards by symbol, shows counts/statuses in newest-first order and remembers sections', async () => {
     const older = { ...card, id: 'nifty-old', symbol: 'NIFTY', at: card.at + 60_000, outcome: { status: 'tgt1' as const } };
     const newest = { ...card, id: 'nifty-new', symbol: 'NIFTY', at: card.at + 120_000, reEntry: 1, outcome: { status: 'sl' as const } };

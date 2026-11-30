@@ -48,6 +48,12 @@ export interface ObservationOutcome {
   followThrough?: ObservationFollowThrough | null;
 }
 
+export interface ObservationCtePathPoint {
+  t: number;
+  score: number;
+  grade: string;
+}
+
 export interface ObservationGamma {
   gexAtStrike: number | null;
   distanceToFlip: number | null;
@@ -102,6 +108,7 @@ export interface ObservationCard {
     higherHighs?: number;
     bars?: number;
   } | null;
+  ctePath?: ObservationCtePathPoint[];
   outcome?: ObservationOutcome | null;
   disclaimer: string;
 }
@@ -136,10 +143,35 @@ export function formatCteLabel(card: { cte?: { enough: boolean; score: number | 
   return `CTE ${cte.grade ?? '—'} ${score != null ? `${score >= 0 ? '+' : ''}${score}/${cte.max ?? 10}` : ''}`.trim();
 }
 
+/** Compact, chronological trail from the last three distinct CTE scores. */
+export function formatCteTrail(card: {
+  cte?: { enough: boolean; score: number | null; grade: string | null; max?: number } | null;
+  ctePath?: ObservationCtePathPoint[];
+} | undefined | null): string {
+  const points = (card?.ctePath ?? []).filter(point => finite(point?.score)).slice(-3);
+  if (points.length < 2) return formatCteLabel(card);
+  const signed = (score: number) => score > 0 ? `+${score}` : score < 0 ? `−${Math.abs(score)}` : '0';
+  const trail = points.map((point, index) => {
+    if (index === 0) return signed(point.score);
+    const previous = points[index - 1].score;
+    return `${point.score > previous ? '↗' : point.score < previous ? '↘' : '→'} ${signed(point.score)}`;
+  });
+  return `${formatCteLabel(card)} · ${trail.join(' ')}`;
+}
+
 /** Trade-readiness wording for the CTE chip title/tooltip. */
-export function formatCteAction(card: { cte?: { enough: boolean; action?: string } | null } | undefined | null): string {
+export function formatCteAction(card: {
+  cte?: { enough: boolean; action?: string } | null;
+  bias?: 'bullish' | 'bearish';
+  ctePath?: ObservationCtePathPoint[];
+} | undefined | null): string {
   const cte = card?.cte;
-  return cte?.enough ? cte.action ?? '' : cte?.action ?? 'CTE unavailable — futures candles still warming';
+  const action = cte?.enough ? cte.action ?? '' : cte?.action ?? 'CTE unavailable — futures candles still warming';
+  const last = card?.ctePath?.at(-1);
+  const disagrees = last && ((card?.bias === 'bullish' && last.score < 0) || (card?.bias === 'bearish' && last.score > 0));
+  if (!disagrees || !timestamp(last.t)) return action;
+  const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(last.t);
+  return `${action}${action ? ' · ' : ''}trend flipped ${time} IST`;
 }
 
 function timestamp(value: unknown): value is number {

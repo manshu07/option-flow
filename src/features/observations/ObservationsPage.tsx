@@ -10,6 +10,7 @@ import {
   filterObservationCards,
   formatCteAction,
   formatCteLabel,
+  formatCteTrail,
   formatPcrContext,
   formatPcrTable,
   highestObservedTarget,
@@ -443,6 +444,7 @@ function sameCardProps(previous: CardProps, next: CardProps): boolean {
   const b = next.card;
   if (a.id !== b.id || a.symbol !== b.symbol || a.strike !== b.strike || a.side !== b.side || a.expiry !== b.expiry) return false;
   if (!sameOutcome(a.outcome, b.outcome)) return false;
+  if (formatCteTrail(a) !== formatCteTrail(b) || formatCteAction(a) !== formatCteAction(b)) return false;
   const previousSpot = effectiveSpot(previous);
   const nextSpot = effectiveSpot(next);
   if (previousSpot.sp !== nextSpot.sp || previousSpot.changePct !== nextSpot.changePct) return false;
@@ -472,7 +474,7 @@ export const Card = memo(function Card({ card, spots, futuresTicks, optionTicks 
         <h3 className="obs-card__symbol">{card.symbol}</h3>
         <span className={`obs-card__contract ${up ? 'is-up' : 'is-down'}`}>{card.strike}{card.side}{expiry ? ` · ${expiry}` : ''}</span>
         <span className={`obs-card__bias ${up ? 'is-up' : 'is-down'}`}>{up ? 'bullish' : 'bearish'} · {card.reEntry ? 'RE-ENTRY' : card.early ? `EARLY (${card.early})` : Number.isFinite(card.quality) ? `quality ${(card.quality * 100).toFixed(0)}%` : 'quality unavailable'}</span>
-        <span className={`obs-card__cte obs-card__cte--${card.cte?.grade?.toLowerCase() ?? 'warming'}`} title={formatCteAction(card)}>{formatCteLabel(card)} — {formatCteAction(card)}</span>
+        <span className={`obs-card__cte obs-card__cte--${card.cte?.grade?.toLowerCase() ?? 'warming'}`} title={formatCteAction(card)}>{formatCteTrail(card)} — {formatCteAction(card)}</span>
         <time className="obs-card__time" dateTime={Number.isFinite(card.at) ? new Date(card.at).toISOString() : undefined}>
           {stamped ? `${stamped.date} · ${stamped.time} IST · ${ageLabel(card.at, Date.now())}` : 'Timestamp unavailable'}
         </time>
