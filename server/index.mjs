@@ -53,6 +53,7 @@ import { hoursLeft, tokenReminder } from './tokenWatch.mjs';
 import { formatHistoryRefreshSummary, futureCaptureBelowCoverage, historyRefreshDue, runHistoryRefresh, istParts } from './historyRefresh.mjs';
 import { mcxEveningBrief, mcxWatchPoll } from './mcx.mjs';
 import { cteForCard, recordCtePath } from './cte.mjs';
+import { flipDue } from './cteFlip.mjs';
 import { sendTelegram } from './telegram.mjs';
 import { activeChatIds, loadSubscribers, pollCommands } from './subscribers.mjs';
 import { sectorMapFromUnderlyings } from './orbModel.mjs';
@@ -327,6 +328,7 @@ async function updateLiveOutcomes(session, at = Date.now()) {
   const obsPath = path.join(DATA_DIR, 'observations.json');
   const cards = loadObservations(obsPath);
   const open = cards.filter(c => c.date === session
+    && !c.levelsFlagged
     && (!c.outcome || c.outcome.provisional || c.outcome.status === 'open'));
   if (!open.length) return;
   if (liveMinuteCacheDate !== session) { liveMinuteCache.clear(); liveMinuteCacheDate = session; }
@@ -355,6 +357,7 @@ async function updateLiveOutcomes(session, at = Date.now()) {
   // snapshots as the fresh-card label; never touch the journal outcome or its
   // entry/SL/target prices while sampling the live trail.
   const futuresBySymbol = new Map();
+  const cteFlipAlerts = [];
   for (const card of open) {
     if (card.date !== session || (card.outcome && !card.outcome.provisional && card.outcome.status !== 'open')) continue;
     if (!futuresBySymbol.has(card.symbol)) {
@@ -363,8 +366,26 @@ async function updateLiveOutcomes(session, at = Date.now()) {
     }
     const cte = cteForCard(futuresBySymbol.get(card.symbol), { session, bias: card.bias });
     if (recordCtePath(card, cte, at)) changed = true;
+    if (isMarketSessionTime(at, 'NSE')) {
+      const flip = flipDue(card, { now: at, firedKeys: levelHitsFired });
+      if (flip.due) cteFlipAlerts.push({ card, fireKey: flip.fireKey, message: flip.message });
+    }
   }
   if (changed) saveObservations(obsPath, cards);
+  for (const alert of cteFlipAlerts) {
+    persistLevelHit(alert.fireKey);
+    const ownerChatId = process.env.TELEGRAM_CHAT_ID == null ? null : String(process.env.TELEGRAM_CHAT_ID);
+    if (!ownerChatId) {
+      log(`cte flip advisory skipped for ${alert.card.id}: owner chat is not configured`);
+      continue;
+    }
+    try {
+      const result = await sendTelegram(alert.message, { chatId: ownerChatId });
+      if (!result?.sent) log(`cte flip advisory for ${alert.card.id} not sent (${result?.reason ?? 'unknown'})`);
+    } catch (error) {
+      log(`cte flip advisory for ${alert.card.id} failed:`, String(error?.message || error));
+    }
+  }
 }
 
 async function checkLevelHits(session, at) {
