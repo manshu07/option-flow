@@ -1522,7 +1522,15 @@ export function createDhanProvider(universe) {
         const indexRow = indices.get(INDEX_ALIAS[u.symbol] ?? u.symbol);
         const equityId = u.kind === 'stock' ? equities.get(EQUITY_ALIAS[u.symbol] ?? u.symbol) : undefined;
         const dhanName = INDEX_ALIAS[u.symbol] ?? EQUITY_ALIAS[u.symbol] ?? u.symbol;
-        const grp = fno.get(`${u.exch}|${dhanName}`) ?? fno.get(`${u.exch}|${u.symbol}`);
+        let grp = fno.get(`${u.exch}|${dhanName}`) ?? fno.get(`${u.exch}|${u.symbol}`);
+        // Some derivatives list only on the OTHER exchange (owner 2026-11-30:
+        // CUMMINSIND's futures are BSE-only while the equity is NSE) — fall
+        // back across exchanges before declaring the symbol uncovered.
+        if (!grp?.fut?.length) {
+          const otherExch = u.exch === 'BSE' ? 'NSE' : 'BSE';
+          const alt = fno.get(`${otherExch}|${dhanName}`) ?? fno.get(`${otherExch}|${u.symbol}`);
+          if (alt?.fut?.length) grp = alt;
+        }
         if (!indexRow && equityId == null) continue;
         map.set(u.symbol, {
           symbol: u.symbol,
