@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MASTER = path.join(ROOT, 'data', '.dhan-master.csv');
 const OUT = path.join(ROOT, 'server', 'data', 'fut-daily');
-const SYMBOLS = (process.argv.slice(2).length ? process.argv.slice(2) : ['GOLD', 'SILVER', 'NATURALGAS', 'GOLDM', 'SILVERM', 'NATURALGASM']).map(s => s.toUpperCase());
+const SYMBOLS = (process.argv.slice(2).length ? process.argv.slice(2) : ['GOLD', 'SILVER', 'NATURALGAS', 'CRUDEOIL', 'GOLDM', 'SILVERM', 'NATURALGASM', 'CRUDEOILM']).map(s => s.toUpperCase());
 const FROM = process.env.MCX_HISTORY_FROM ?? '2023-01-01';
 const TODAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 

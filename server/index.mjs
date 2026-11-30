@@ -545,7 +545,10 @@ async function build() {
           // option chain like NSE — the S1 master parse fills the held
           // expiries/strikeMap, so provider.optionChain just works. Symbols
           // with no liquid chain fall back to the futures-direct series.
-          const mcxOptionSymbols = (process.env.MCX_OPTION_SYMBOLS ?? 'GOLD,SILVER').split(',').map(x => x.trim());
+          // Chains only where MCX options are genuinely liquid (owner 2026-11-30:
+          // GOLD/SILVER/NATURALGAS/CRUDEOIL). Minis have listed options but thin
+          // OI — their cards stay futures-direct instead of starving the WS leg budget.
+          const mcxOptionSymbols = (process.env.MCX_OPTION_SYMBOLS ?? 'GOLD,SILVER,NATURALGAS,CRUDEOIL').split(',').map(x => x.trim());
           let encoded = null;
           if (mcxOptionSymbols.includes(u.symbol)) {
             try {

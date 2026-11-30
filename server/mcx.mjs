@@ -6,14 +6,16 @@ import { sendTelegram } from './telegram.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const API = 'https://api.dhan.co/v2/marketfeed/quote';
-export const MCX_SYMBOLS = ['GOLD', 'SILVER', 'NATURALGAS', 'GOLDM', 'SILVERM', 'NATURALGASM'];
+export const MCX_SYMBOLS = ['GOLD', 'SILVER', 'NATURALGAS', 'CRUDEOIL', 'GOLDM', 'SILVERM', 'NATURALGASM', 'CRUDEOILM'];
 export const DEFAULT_MCX_SECURITY_IDS = Object.freeze({
   GOLD: 495213,
   SILVER: 495214,
   NATURALGAS: 574319,
+  CRUDEOIL: 576264,
   GOLDM: 575011,
   SILVERM: 483080,
   NATURALGASM: 574320,
+  CRUDEOILM: 576265,
 });
 
 const BRIEF_MINUTE = 21 * 60;

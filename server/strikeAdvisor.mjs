@@ -1337,7 +1337,7 @@ export function mcxCards(market, date, now, existing = [], { readFuturesSnapshot
       continue;
     }
     const chainRows = Array.isArray(series.r) ? series.r.length : 0;
-    const liquidOptions = ['GOLD', 'SILVER'].includes(symbol) && chainRows >= 6;
+    const liquidOptions = ['GOLD', 'SILVER', 'NATURALGAS', 'CRUDEOIL'].includes(symbol) && chainRows >= 6;
     if (liquidOptions) {
       const bull = changePct > 0;
       const wantSide = bull ? 0 : 1; // 0 = CE, 1 = PE in series rows
