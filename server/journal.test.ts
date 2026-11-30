@@ -97,6 +97,30 @@ describe('resolveCard', () => {
     expect(result).toMatchObject({ status: 'sl', r: -1, hitAt: AT + 60_000, minutes: 2 });
   });
 
+  it('under SL_EVAL=close5 the stop fires only on a 5-minute bucket close, and never throws (pendingBucket declared)', () => {
+    const prev = process.env.SL_EVAL;
+    process.env.SL_EVAL = 'close5';
+    try {
+      const result = resolveCard(card(), [
+        // bucket 1 (closed at entry 5), bucket 2 closes 2.4 (< SL 2.75) —
+        // the SL settles only when bucket 3's first print arrives.
+        snapshot(DATE, AT, [optionRow(265, 0, 5)]),
+        snapshot(DATE, AT + 300_000, [optionRow(265, 0, 2.4)]),
+        snapshot(DATE, AT + 360_000, [optionRow(265, 0, 2.4)]),
+      ]);
+      expect(result).toMatchObject({ status: 'sl', slBasis: '5min-close' });
+      // intrabar wick below the stop with a bucket closing back above it = NO stop
+      const wick = resolveCard(card({ id: `TMPV|${DATE}|WICK` }), [
+        snapshot(DATE, AT, [optionRow(265, 0, 5)]),
+        snapshot(DATE, AT + 300_000, [optionRow(265, 0, 2.5, 4.9, 2.4)]),
+        snapshot(DATE, AT + 360_000, [optionRow(265, 0, 5)]),
+      ]);
+      expect(wick).toMatchObject({ status: 'open' });
+    } finally {
+      if (prev === undefined) delete process.env.SL_EVAL; else process.env.SL_EVAL = prev;
+    }
+  });
+
   it('marks SL and TGT1 crossed in the same minute snapshot ambiguous', () => {
     const result = resolveCard(card(), [
       snapshot(DATE, AT, [optionRow(265, 0, 5, 5.2, 4.8)]),

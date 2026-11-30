@@ -66,8 +66,9 @@ function round2(value) {
   return Math.round(value * 100) / 100;
 }
 
-function outcome(status, { r = null, mfe = 0, mae = 0, tgt2 = false, hitAt = null, minutes = 0, computedAt, day = null, closePremium = null, closeR = null }) {
+function outcome(status, { r = null, mfe = 0, mae = 0, tgt2 = false, hitAt = null, minutes = 0, computedAt, day = null, closePremium = null, closeR = null, slBasis = null }) {
   const base = { status, r, mfe: round2(mfe), mae: round2(mae), tgt2, hitAt, minutes, computedAt };
+  if (slBasis) base.slBasis = slBasis;
   // A swing card carries which session settled it, and its mark when still open.
   if (day) base.day = day;
   if (closePremium != null) base.closePremium = closePremium;
@@ -105,6 +106,10 @@ export function resolveCard(card, minutes) {
 
   let mfe = 0;
   let mae = 0;
+  // close5 policy state: the last 5-minute bucket's print, compared when the
+  // NEXT bucket's first snapshot arrives (declared — it was referenced but
+  // never declared, crashing every close5 evaluation in the live pass).
+  let pendingBucket = null;
   const denominator = card.entry - card.sl;
   const tgt1R = denominator > 0 ? round2((card.tgt1 - card.entry) / denominator) : null;
   const bearish = card.bias === 'bearish';
