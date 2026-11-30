@@ -1216,6 +1216,19 @@ export async function runAdvisor(market, { obsPath, watches, now = Date.now(), l
         const prior = existing.find(item => observationKey(item) === key);
         return Boolean(prior?.early);
       });
+      // Backfill CTE onto today's stored cards that predate the CTE pass
+      // (owner 2026-11-30: "aj ke cards me label add krdo") — one futures
+      // snapshot read per symbol, never touching older sessions.
+      if (typeof readFuturesSnapshot === 'function') {
+        const cteCache = new Map();
+        for (const card of existing) {
+          if (card.date !== sessionDate || card.cte) continue;
+          try {
+            if (!cteCache.has(card.symbol)) cteCache.set(card.symbol, await readFuturesSnapshot(card.symbol, sessionDate));
+            card.cte = cteForCard(cteCache.get(card.symbol), { session: sessionDate, bias: card.bias });
+          } catch { /* leave without a label rather than fake one */ }
+        }
+      }
       saveObservations(obsPath, [...freshCards, ...existing]);
       const fresh = freshCards.filter(card => {
         const key = observationKey(card);
