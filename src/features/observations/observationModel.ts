@@ -46,6 +46,13 @@ export interface ObservationFollowThrough {
 export interface ObservationOutcome {
   status?: ObservationOutcomeStatus;
   followThrough?: ObservationFollowThrough | null;
+  noiseStop?: boolean;
+}
+
+export function formatNoiseStopNote(outcome: ObservationOutcome | null | undefined): string | null {
+  return outcome?.noiseStop === true
+    ? 'noise stop — trend held, premium recovered (measured, not advice)'
+    : null;
 }
 
 export interface ObservationCtePathPoint {

@@ -11,6 +11,7 @@ import {
   formatCteAction,
   formatCteLabel,
   formatCteTrail,
+  formatNoiseStopNote,
   formatPcrContext,
   formatPcrTable,
   highestObservedTarget,
@@ -265,11 +266,16 @@ function OutcomeVerification({ card, table = false }: { card: ObservationCard; t
   const rawReport = card.outcome?.followThrough;
   const report = normalizeFollowThrough(rawReport);
   const content = verificationBody(report, rawReport);
+  const noiseStopNote = formatNoiseStopNote(card.outcome);
   if (table) {
     return (
       <details className="obs-verification obs-verification--table">
         <summary>{outcomeLabel(card)}</summary>
-        <div className="obs-verification__body"><p className="obs-verification__journal">Recorded journal status: <b>{outcomeLabel(card)}</b></p>{content}</div>
+        <div className="obs-verification__body">
+          <p className="obs-verification__journal">Recorded journal status: <b>{outcomeLabel(card)}</b></p>
+          {content}
+          {noiseStopNote && <p className="obs-verification__notice">{noiseStopNote}</p>}
+        </div>
       </details>
     );
   }
@@ -277,6 +283,7 @@ function OutcomeVerification({ card, table = false }: { card: ObservationCard; t
     <section className="obs-verification" aria-label="Post-call verification">
       <div className="obs-verification__title"><b>Post-call verification</b><span>Recorded journal status: <b>{outcomeLabel(card)}</b></span></div>
       {content}
+      {noiseStopNote && <p className="obs-verification__notice">{noiseStopNote}</p>}
     </section>
   );
 }

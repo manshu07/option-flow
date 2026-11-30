@@ -2,6 +2,7 @@ import { closeSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, w
 import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import { isTradingDay, marketCloseMinuteFor, marketParts } from '../src/lib/marketSession.ts';
+import { computeCte, liveCandles } from './cte.mjs';
 
 const require = createRequire(import.meta.url);
 const journalRustDisabled = process.env.FAST_ANYTHING_DISABLE === '1';
@@ -395,6 +396,35 @@ export function trackCardFollowThrough(card, minutes, options = {}) {
   }
 }
 
+/** Display-only evidence: an SL followed by premium recovery while futures CTE held the card bias. */
+export function evaluateNoiseStop(card, result, minutes, futures, followThrough) {
+  if (!validCard(card) || card.exchange === 'MCX' || result?.status !== 'sl'
+    || !Number.isFinite(result.hitAt) || !(card.entry > 0) || !['CE', 'PE'].includes(card.side)) return null;
+  const candles = Array.isArray(futures?.candles) ? futures.candles : [];
+  const prevClose = Number(futures?.prevClose);
+  if (!(prevClose > 0) || !candles.length) return null;
+  const stopBarClose = (Math.floor(result.hitAt / (5 * MINUTE_MS)) + 1) * 5 * MINUTE_MS;
+  const throughStop = candles.filter(candle => Number.isFinite(candle?.at) && candle.at + MINUTE_MS <= stopBarClose);
+  const cte = computeCte(throughStop, prevClose, card.bias);
+  if (!cte.enough || !Number.isFinite(cte.score)) return null;
+  const heldBias = card.bias === 'bearish' ? cte.score <= -3 : cte.score >= 3;
+  if (!heldBias) return false;
+
+  const recovered = snapshotsForCard(card, minutes).some(snapshot => {
+    if (snapshot.t <= result.hitAt) return false;
+    const row = rowFor(card, snapshot);
+    return Number.isFinite(row?.[2]) && row[2] > card.entry;
+  });
+  if (recovered) return true;
+  return followThrough?.coverage === 'complete' ? false : null;
+}
+
+export function tagNoiseStop(card, result, minutes, futures, followThrough) {
+  if (result?.status !== 'sl' || typeof result.noiseStop === 'boolean') return result;
+  const noiseStop = evaluateNoiseStop(card, result, minutes, futures, followThrough);
+  return typeof noiseStop === 'boolean' ? { ...result, noiseStop } : result;
+}
+
 function journalCardKey(card) {
   return JSON.stringify([card.symbol, card.date, card.at, card.expiry, card.strike, card.side, card.entry, card.sl, card.tgt1, card.tgt2]);
 }
@@ -477,8 +507,11 @@ export async function runJournal({ obsPath, readMinute, readFuturesSnapshot = ()
     return { skipped: 'read failed', date: sessionDate };
   }
 
+  const needsFollowThrough = card => card.outcome?.followThrough?.version !== 1 || card.outcome.followThrough.coverage === 'missing';
+  const needsNoiseStop = card => card.exchange !== 'MCX' && ['CE', 'PE'].includes(card.side)
+    && card.outcome?.status === 'sl' && typeof card.outcome.noiseStop !== 'boolean';
   const pendingCards = cards.filter(card => validCard(card)
-    && (card.outcome?.followThrough?.version !== 1 || card.outcome.followThrough.coverage === 'missing') && card.date <= sessionDate);
+    && (needsFollowThrough(card) || needsNoiseStop(card)) && card.date <= sessionDate);
   const pendingDates = [...new Set(pendingCards.map(card => card.date))].sort();
   const snapshotsByDate = new Map();
   const mismatchedSnapshotDates = new Set();
@@ -503,6 +536,7 @@ export async function runJournal({ obsPath, readMinute, readFuturesSnapshot = ()
   }
 
   const futuresByCard = new Map();
+  const cteByCard = new Map();
   for (const card of pendingCards) {
     const key = `${card.symbol}|${card.date}`;
     if (futuresByCard.has(key)) continue;
@@ -512,6 +546,13 @@ export async function runJournal({ obsPath, readMinute, readFuturesSnapshot = ()
       if (snapshot?.symbol === card.symbol && snapshot?.session === card.date && Array.isArray(snapshot.months)) {
         const candles = snapshot.months[0]?.candles;
         if (Array.isArray(candles)) futuresByCard.set(key, candles);
+        const near = snapshot.months.find(month => month?.date >= card.date) ?? snapshot.months[0];
+        if (near && Array.isArray(near.candles)) {
+          cteByCard.set(key, {
+            candles: liveCandles(snapshot.months, card.date),
+            prevClose: Number(near.prevClose),
+          });
+        }
       }
     } catch (error) {
       log(`journal futures unavailable for ${card.symbol} ${card.date}: ${String(error?.message || error)}`);
@@ -578,7 +619,8 @@ export async function runJournal({ obsPath, readMinute, readFuturesSnapshot = ()
       updates.set(journalCardKey(card), mcxResult);
       return { ...card, outcome: mcxResult };
     }
-    if (!validCard(card) || (card.outcome?.followThrough?.version === 1 && card.outcome.followThrough.coverage !== 'missing') || card.date > sessionDate) return card;
+    const followThroughComplete = card.outcome?.followThrough?.version === 1 && card.outcome.followThrough.coverage !== 'missing';
+    if (!validCard(card) || (followThroughComplete && !needsNoiseStop(card)) || card.date > sessionDate) return card;
     const snapshots = snapshotsByDate.get(card.date);
     if (!snapshots) return card;
     // Enrich archived history offline, never replace a saved result using an
@@ -586,8 +628,16 @@ export async function runJournal({ obsPath, readMinute, readFuturesSnapshot = ()
     if (card.outcome && !snapshots.length) return card;
     if (!snapshots.length && mismatchedSnapshotDates.has(card.date)) return card;
     const result = card.outcome ?? resolveCard(card, snapshots) ?? emptyOpen(card, snapshots, now);
-    const followThrough = trackCardFollowThrough(card, snapshots, { futuresCandles: futuresByCard.get(`${card.symbol}|${card.date}`) });
-    const enriched = followThrough ? { ...result, followThrough } : result;
+    const followThrough = followThroughComplete
+      ? result.followThrough
+      : trackCardFollowThrough(card, snapshots, { futuresCandles: futuresByCard.get(`${card.symbol}|${card.date}`) });
+    const taggedResult = tagNoiseStop(card, result, snapshots, cteByCard.get(`${card.symbol}|${card.date}`), followThrough);
+    const enriched = {
+      ...taggedResult,
+      ...(followThrough ? { followThrough } : {}),
+    };
+    const noiseStopChanged = typeof taggedResult.noiseStop === 'boolean' && typeof card.outcome?.noiseStop !== 'boolean';
+    if (card.outcome && followThroughComplete && !noiseStopChanged) return card;
     written++;
     if (!card.outcome && result.status !== 'open') {
       const dateCards = resolvedByDate.get(card.date) ?? [];
@@ -607,8 +657,20 @@ export async function runJournal({ obsPath, readMinute, readFuturesSnapshot = ()
         if (!Array.isArray(store?.cards)) throw new Error('Observations store has no cards array.');
         const latest = store.cards.map(card => {
           const enriched = updates.get(journalCardKey(card));
-          if (!enriched || (card.outcome?.followThrough?.version === 1 && card.outcome.followThrough.coverage !== 'missing')) return card;
-          return { ...card, outcome: card.outcome ? { ...card.outcome, followThrough: enriched.followThrough } : enriched };
+          if (!enriched) return card;
+          const followThroughComplete = card.outcome?.followThrough?.version === 1 && card.outcome.followThrough.coverage !== 'missing';
+          const updateFollowThrough = Boolean(enriched.followThrough) && !followThroughComplete;
+          const updateNoiseStop = typeof enriched.noiseStop === 'boolean' && typeof card.outcome?.noiseStop !== 'boolean';
+          if (!updateFollowThrough && !updateNoiseStop) return card;
+          if (!card.outcome) return { ...card, outcome: enriched };
+          return {
+            ...card,
+            outcome: {
+              ...card.outcome,
+              ...(updateFollowThrough ? { followThrough: enriched.followThrough } : {}),
+              ...(updateNoiseStop ? { noiseStop: enriched.noiseStop } : {}),
+            },
+          };
         });
         writeCards(obsPath, latest, store);
       });

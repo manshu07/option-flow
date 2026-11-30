@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dteBucket, measurePremiumPath, percentile, rowFor, sampleNearAtm } from '../scripts/slNoiseWidth.mjs';
+import { tagNoiseStop } from './journal.mjs';
+import { formatNoiseStopNote } from '../src/features/observations/observationModel';
 
 describe('SL noise width measurements', () => {
   it('measures adverse/favorable excursions, recovery, and target after the fixed stop breach', () => {
@@ -58,5 +60,70 @@ describe('SL noise width measurements', () => {
     expect(targets.map(target => [target.side, target.strike, target.entry, target.sampled])).toEqual([
       ['CE', 100, 10, true], ['PE', 100, 15, true],
     ]);
+  });
+
+  it('tags only an SL with on-bias CTE and a later captured premium recovery', () => {
+    const start = Date.parse('2026-11-18T09:15:00+05:30');
+    const card = {
+      id: 'TEST|2026-11-18', date: '2026-11-18', at: start, symbol: 'TEST', bias: 'bullish',
+      side: 'CE', strike: 100, expiry: '2026-11-26', entry: 100, sl: 55, tgt1: 155, tgt2: 190,
+    };
+    const futures = Array.from({ length: 50 }, (_, index) => {
+      const close = 100 + index;
+      return { at: start + index * 60_000, open: close - 0.2, high: close + 0.5, low: close - 0.5, close, volume: 100 };
+    });
+    const hitAt = start + 35 * 60_000;
+    const optionSnapshot = (at: number, ltp: number) => ({
+      date: card.date,
+      t: at,
+      series: [{ s: card.symbol, e: card.expiry, t: at, r: [[card.strike, 0, ltp]] }],
+    });
+    const snapshots = [optionSnapshot(start, 100), optionSnapshot(hitAt, 50), optionSnapshot(hitAt + 60_000, 101)];
+    const original = { status: 'sl', r: -1, mfe: 5, mae: 45, hitAt };
+    const result = { ...original };
+    const tagged = tagNoiseStop(card, result, snapshots, { candles: futures, prevClose: 90 }, { coverage: 'partial' });
+
+    expect(tagged).toMatchObject({ ...original, noiseStop: true });
+    expect(result).toEqual(original);
+    expect(formatNoiseStopNote(tagged)).toBe('noise stop — trend held, premium recovered (measured, not advice)');
+    expect(formatNoiseStopNote({ status: 'tgt1', noiseStop: false })).toBeNull();
+  });
+
+  it('does not tag a breakdown whose premium never recovers', () => {
+    const start = Date.parse('2026-11-18T09:15:00+05:30');
+    const card = {
+      id: 'TEST|2026-11-18', date: '2026-11-18', at: start, symbol: 'TEST', bias: 'bullish',
+      side: 'CE', strike: 100, expiry: '2026-11-26', entry: 100, sl: 55, tgt1: 155, tgt2: 190,
+    };
+    const futures = Array.from({ length: 50 }, (_, index) => {
+      const close = 100 + index;
+      return { at: start + index * 60_000, open: close - 0.2, high: close + 0.5, low: close - 0.5, close, volume: 100 };
+    });
+    const hitAt = start + 35 * 60_000;
+    const snapshots = [
+      { date: card.date, t: start, series: [{ s: card.symbol, e: card.expiry, t: start, r: [[card.strike, 0, 100]] }] },
+      { date: card.date, t: hitAt, series: [{ s: card.symbol, e: card.expiry, t: hitAt, r: [[card.strike, 0, 50]] }] },
+      { date: card.date, t: hitAt + 60_000, series: [{ s: card.symbol, e: card.expiry, t: hitAt + 60_000, r: [[card.strike, 0, 45]] }] },
+    ];
+    expect(tagNoiseStop(card, { status: 'sl', hitAt }, snapshots, { candles: futures, prevClose: 90 }, { coverage: 'complete' }).noiseStop).toBe(false);
+  });
+
+  it('does not tag a recovered premium when CTE is against the card bias', () => {
+    const start = Date.parse('2026-11-18T09:15:00+05:30');
+    const card = {
+      id: 'TEST|2026-11-18', date: '2026-11-18', at: start, symbol: 'TEST', bias: 'bullish',
+      side: 'CE', strike: 100, expiry: '2026-11-26', entry: 100, sl: 55, tgt1: 155, tgt2: 190,
+    };
+    const futures = Array.from({ length: 50 }, (_, index) => {
+      const close = 150 - index;
+      return { at: start + index * 60_000, open: close + 0.2, high: close + 0.5, low: close - 0.5, close, volume: 100 };
+    });
+    const hitAt = start + 35 * 60_000;
+    const snapshots = [
+      { date: card.date, t: start, series: [{ s: card.symbol, e: card.expiry, t: start, r: [[card.strike, 0, 100]] }] },
+      { date: card.date, t: hitAt, series: [{ s: card.symbol, e: card.expiry, t: hitAt, r: [[card.strike, 0, 50]] }] },
+      { date: card.date, t: hitAt + 60_000, series: [{ s: card.symbol, e: card.expiry, t: hitAt + 60_000, r: [[card.strike, 0, 101]] }] },
+    ];
+    expect(tagNoiseStop(card, { status: 'sl', hitAt }, snapshots, { candles: futures, prevClose: 160 }, { coverage: 'partial' }).noiseStop).toBe(false);
   });
 });
