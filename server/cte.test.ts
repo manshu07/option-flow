@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { computeCte, cteForCard, inSession, liveCandles, recordCtePath, toBars } from './cte.mjs';
+import { flipDue } from './cteFlip.mjs';
 
 const MIN = 60_000;
 const nine15 = Date.parse('2026-11-30T09:15:00+05:30');
@@ -132,5 +136,52 @@ describe('recordCtePath', () => {
     const prior = card.cte;
     expect(recordCtePath(card, { enough: false, score: null, grade: null, action: 'warming' }, nine15 + 2 * MIN)).toBe(false);
     expect(card.cte).toBe(prior);
+  });
+});
+
+describe('cte flip advisory', () => {
+  it('fires only on a threshold flip and is latched once per card key', () => {
+    const card = { id: 'NIFTY|2026-11-30', symbol: 'NIFTY', strike: 25_150, side: 'CE', bias: 'bullish', ctePath: [
+      { t: nine15, score: 7, grade: 'A' },
+      { t: nine15 + 5 * MIN, score: -6, grade: 'E' },
+    ] };
+    const firedKeys = new Set();
+    const first = flipDue(card, { now: nine15 + 5 * MIN, firedKeys });
+    expect(first).toMatchObject({ due: true, fireKey: `${card.id}|cteflip` });
+    expect(first.message).toContain('CTE +7→-6');
+    expect(first.message).toMatch(/advisory only/);
+    firedKeys.add(first.fireKey);
+    expect(flipDue(card, { now: nine15 + 6 * MIN, firedKeys })).toEqual({ due: false });
+  });
+
+  it('ignores drift and mirrors the alignment for bearish cards', () => {
+    const bullishDrift = { id: 'NIFTY|2026-11-30', symbol: 'NIFTY', bias: 'bullish', ctePath: [
+      { t: nine15, score: 7, grade: 'A' }, { t: nine15 + MIN, score: -2, grade: 'C' },
+    ] };
+    expect(flipDue(bullishDrift, { now: nine15 + MIN, firedKeys: new Set() })).toEqual({ due: false });
+    const bearishFlip = { id: 'BANKNIFTY|2026-11-30', symbol: 'BANKNIFTY', strike: 55_000, side: 'PE', bias: 'bearish', ctePath: [
+      { t: nine15, score: -4, grade: 'B' }, { t: nine15 + MIN, score: 6, grade: 'E' },
+    ] };
+    expect(flipDue(bearishFlip, { now: nine15 + MIN, firedKeys: new Set() })).toMatchObject({ due: true, fireKey: `${bearishFlip.id}|cteflip` });
+  });
+
+  it('persists one flip key in the existing day-gated level-hits-fired shape', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cte-flip-latch-'));
+    const path = join(dir, 'level-hits-fired.json');
+    const card = { id: 'NIFTY|2026-11-30', symbol: 'NIFTY', bias: 'bullish', ctePath: [
+      { t: nine15, score: 4, grade: 'B' }, { t: nine15 + MIN, score: -6, grade: 'E' },
+    ] };
+    try {
+      const firedKeys = new Set();
+      const flip = flipDue(card, { now: nine15 + MIN, firedKeys });
+      expect(flip.due).toBe(true);
+      firedKeys.add(flip.fireKey);
+      writeFileSync(path, JSON.stringify({ dayKey: '2026-11-30', keys: [...firedKeys] }));
+      const persisted = JSON.parse(readFileSync(path, 'utf8'));
+      expect(persisted).toEqual({ dayKey: '2026-11-30', keys: ['NIFTY|2026-11-30|cteflip'] });
+      expect(flipDue(card, { now: nine15 + 2 * MIN, firedKeys: new Set(persisted.keys) })).toEqual({ due: false });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

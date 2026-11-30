@@ -358,6 +358,7 @@ async function updateLiveOutcomes(session, at = Date.now()) {
   // entry/SL/target prices while sampling the live trail.
   const futuresBySymbol = new Map();
   const cteFlipAlerts = [];
+  const pendingCteFlipKeys = new Set();
   for (const card of open) {
     if (card.date !== session || (card.outcome && !card.outcome.provisional && card.outcome.status !== 'open')) continue;
     if (!futuresBySymbol.has(card.symbol)) {
@@ -367,8 +368,12 @@ async function updateLiveOutcomes(session, at = Date.now()) {
     const cte = cteForCard(futuresBySymbol.get(card.symbol), { session, bias: card.bias });
     if (recordCtePath(card, cte, at)) changed = true;
     if (isMarketSessionTime(at, 'NSE')) {
-      const flip = flipDue(card, { now: at, firedKeys: levelHitsFired });
-      if (flip.due) cteFlipAlerts.push({ card, fireKey: flip.fireKey, message: flip.message });
+      const firedKeys = pendingCteFlipKeys.size ? new Set([...levelHitsFired, ...pendingCteFlipKeys]) : levelHitsFired;
+      const flip = flipDue(card, { now: at, firedKeys });
+      if (flip.due) {
+        pendingCteFlipKeys.add(flip.fireKey);
+        cteFlipAlerts.push({ card, fireKey: flip.fireKey, message: flip.message });
+      }
     }
   }
   if (changed) saveObservations(obsPath, cards);
