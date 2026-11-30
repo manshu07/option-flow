@@ -632,7 +632,7 @@ describe('Dhan futures flush health counters', () => {
 
 describe('MCX evening watchlist', () => {
   const pollAt = Date.parse('2026-11-23T10:00:00+05:30');
-  const ids = { GOLD: 495213, SILVER: 495214, NATURALGAS: 574319, GOLDM: 575011, SILVERM: 483080, NATURALGASM: 574320 };
+  const ids = { GOLD: 495213, SILVER: 495214, NATURALGAS: 574319, CRUDEOIL: 576264, GOLDM: 575011, SILVERM: 483080, NATURALGASM: 574320, CRUDEOILM: 576265 };
 
   it('polls all six contracts once inside the MCX weekday window and normalizes quotes', async () => {
     const dir = tempDir();
