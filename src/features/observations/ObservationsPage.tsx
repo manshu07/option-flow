@@ -236,7 +236,7 @@ function touchText(touch: ObservationTouch | null, report: ObservationFollowThro
       ? 'Not observed in sampled minutes'
       : `Not touched — sampled max ₹${sampledHigh} < level ₹${levelPrice}`;
   }
-  return report.coverage === 'complete' ? 'Not observed' : 'Not observed in sampled minutes (coverage partial)';
+  return report.coverage === 'complete' ? 'Not observed' : `Not observed in sampled minutes (coverage ${report.coverage})`;
 }
 
 function levelPriceFor(report: ObservationFollowThrough, level: 'tgt1' | 'tgt2'): number | null {
