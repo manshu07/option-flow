@@ -1160,7 +1160,19 @@ async function futuresFor(symbol, session) {
   // serve it from disk instantly instead of pacing REST calls per symbol.
   if (!live) {
     try {
-      const stored = readFutures(SCAN_DIR, session, symbol);
+      let stored = readFutures(SCAN_DIR, session, symbol);
+      // Pre-open (owner 2026-12-01 08:44 "futures 0 of 219 — progress kyu nahi"):
+      // today's file cannot exist before open, and the live crawl hangs behind
+      // REST pacing — serve the newest stored session instead (client already
+      // dims prev-session candles).
+      if ((!stored || !(stored.months ?? []).length) && !isMarketSessionTime(cacheAt, 'NSE')) {
+        for (let back = 1; back <= 6 && !stored; back++) {
+          const d = new Date(cacheAt - back * 86400_000);
+          const day = d.toISOString().slice(0, 10);
+          const prev = readFutures(SCAN_DIR, day, symbol);
+          if (prev && Array.isArray(prev.months) && prev.months.length && (prev.months[0]?.candles ?? []).length) stored = prev;
+        }
+      }
       if (stored && Array.isArray(stored.months) && stored.months.length) {
         const result = { symbol: stored.symbol, session: stored.session, months: stored.months };
         futuresCache.set(key, { at: Date.now(), value: Promise.resolve(result) });
