@@ -55,6 +55,7 @@ import { mcxEveningBrief, mcxWatchPoll } from './mcx.mjs';
 import { recordCtePath } from './cte.mjs';
 import { cteFullForCard } from './cteData.mjs';
 import { flipDue } from './cteFlip.mjs';
+import { ivRankForCard } from './ivRankData.mjs';
 import { sendTelegram } from './telegram.mjs';
 import { activeChatIds, loadSubscribers, pollCommands } from './subscribers.mjs';
 import { sectorMapFromUnderlyings } from './orbModel.mjs';
@@ -376,6 +377,8 @@ async function updateLiveOutcomes(session, at = Date.now()) {
     if (card.date < cutoffDate || card.date > session || (card.outcome && !card.outcome.provisional && card.outcome.status !== 'open')) continue;
     const cte = cteFullForCard(SCAN_DIR, process.cwd(), { symbol: card.symbol, session: card.date, bias: card.bias, now: at });
     if (recordCtePath(card, cte, at)) changed = true;
+    // IV-RANK chip (spec docs/IV_RANK_HORIZON_SPEC.md S2) — advisory only.
+    try { card.ivRank = ivRankForCard(SCAN_DIR, card.date, card.symbol); } catch { /* leave stale */ }
     if (isMarketSessionTime(at, 'NSE')) {
       const firedKeys = pendingCteFlipKeys.size ? new Set([...levelHitsFired, ...pendingCteFlipKeys]) : levelHitsFired;
       const flip = flipDue(card, { now: at, firedKeys });
