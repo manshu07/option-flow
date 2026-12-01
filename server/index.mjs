@@ -338,7 +338,8 @@ let liveMinuteCacheDate = null;
 async function updateLiveOutcomes(session, at = Date.now()) {
   const obsPath = path.join(DATA_DIR, 'observations.json');
   const cards = loadObservations(obsPath);
-  const open = cards.filter(c => c.date === session
+  const cutoff = new Date(at - 6 * 86400_000).toISOString().slice(0, 10);
+  const open = cards.filter(c => c.date >= cutoff && c.date <= session
     && !c.levelsFlagged
     && (!c.outcome || c.outcome.provisional || c.outcome.status === 'open'));
   if (!open.length) return;
@@ -366,12 +367,14 @@ async function updateLiveOutcomes(session, at = Date.now()) {
   }
   // CTE is advisory futures context only. Full v3.2.2 engine on disk data
   // (6 sessions + daily closes) — never touches the journal outcome or the
-  // card's entry/SL/target prices.
+  // card's entry/SL/target prices. Applies to OPEN cards of the last 6
+  // sessions (owner 2026-12-01: "applied on all open cards … future cards too").
   const cteFlipAlerts = [];
   const pendingCteFlipKeys = new Set();
+  const cutoffDate = new Date(at - 6 * 86400_000).toISOString().slice(0, 10);
   for (const card of open) {
-    if (card.date !== session || (card.outcome && !card.outcome.provisional && card.outcome.status !== 'open')) continue;
-    const cte = cteFullForCard(SCAN_DIR, process.cwd(), { symbol: card.symbol, session, bias: card.bias, now: at });
+    if (card.date < cutoffDate || card.date > session || (card.outcome && !card.outcome.provisional && card.outcome.status !== 'open')) continue;
+    const cte = cteFullForCard(SCAN_DIR, process.cwd(), { symbol: card.symbol, session: card.date, bias: card.bias, now: at });
     if (recordCtePath(card, cte, at)) changed = true;
     if (isMarketSessionTime(at, 'NSE')) {
       const firedKeys = pendingCteFlipKeys.size ? new Set([...levelHitsFired, ...pendingCteFlipKeys]) : levelHitsFired;
