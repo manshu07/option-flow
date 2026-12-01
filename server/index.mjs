@@ -52,7 +52,8 @@ import { participation } from './participation.mjs';
 import { hoursLeft, tokenReminder } from './tokenWatch.mjs';
 import { formatHistoryRefreshSummary, futureCaptureBelowCoverage, historyRefreshDue, runHistoryRefresh, istParts } from './historyRefresh.mjs';
 import { mcxEveningBrief, mcxWatchPoll } from './mcx.mjs';
-import { cteForCard, recordCtePath } from './cte.mjs';
+import { recordCtePath } from './cte.mjs';
+import { cteFullForCard } from './cteData.mjs';
 import { flipDue } from './cteFlip.mjs';
 import { sendTelegram } from './telegram.mjs';
 import { activeChatIds, loadSubscribers, pollCommands } from './subscribers.mjs';
@@ -363,23 +364,14 @@ async function updateLiveOutcomes(session, at = Date.now()) {
       log(`live outcome: ${card.symbol} ${card.strike}${card.side} → ${result.status}`);
     }
   }
-  // CTE is advisory futures context only. Reuse the same session futures
-  // snapshots as the fresh-card label; never touch the journal outcome or its
-  // entry/SL/target prices while sampling the live trail.
-  const futuresBySymbol = new Map();
+  // CTE is advisory futures context only. Full v3.2.2 engine on disk data
+  // (6 sessions + daily closes) — never touches the journal outcome or the
+  // card's entry/SL/target prices.
   const cteFlipAlerts = [];
   const pendingCteFlipKeys = new Set();
   for (const card of open) {
     if (card.date !== session || (card.outcome && !card.outcome.provisional && card.outcome.status !== 'open')) continue;
-    if (!futuresBySymbol.has(card.symbol)) {
-      // DISK snapshot, not live futuresFor: capture persists this file every
-      // minute, and the live crawl dies inside Dhan charts-429 rest windows
-      // (2026-11-30 13:00: the whole CTE trail silently recorded nothing for
-      // an entire pass while /charts rested). Disk never 429s.
-      try { futuresBySymbol.set(card.symbol, readFutures(SCAN_DIR, session, card.symbol)); }
-      catch { futuresBySymbol.set(card.symbol, null); }
-    }
-    const cte = cteForCard(futuresBySymbol.get(card.symbol), { session, bias: card.bias });
+    const cte = cteFullForCard(SCAN_DIR, process.cwd(), { symbol: card.symbol, session, bias: card.bias, now: at });
     if (recordCtePath(card, cte, at)) changed = true;
     if (isMarketSessionTime(at, 'NSE')) {
       const firedKeys = pendingCteFlipKeys.size ? new Set([...levelHitsFired, ...pendingCteFlipKeys]) : levelHitsFired;

@@ -246,3 +246,20 @@ export function pullback(bars5, o = {}) {
   const bounce = prevInside && src[i] > e1 && core.emaBull;
   return { zone: inBullZone ? 'bull' : inBearZone ? 'bear' : null, bounce: bounce || (prevInside && src[i] < e1 && core.emaBear), adxOk: core.adxState >= 0 };
 }
+
+/** Grade for the card chip: owner pine sizes (Full/Half/Quarter/No Trade) mapped
+ * to A–E by alignment with the card's own bias. */
+export function gradeFor(result, bias) {
+  const bull = result.dir === 'bullish';
+  const agrees = bias === 'bearish' ? !bull : bull;
+  if (result.score >= 20 && agrees) return 'A';
+  if (result.score >= 12 && agrees) return 'B';
+  if (result.score < 12) return agrees ? 'C' : 'D';
+  return agrees ? 'B' : 'E';
+}
+
+export function actionFor(result, bias) {
+  const g = gradeFor(result, bias);
+  const agreeTxt = g === 'A' ? 'trend fully aligned' : g === 'B' ? 'partial alignment' : g === 'E' ? 'trend against the card' : g === 'D' ? 'trend leans against' : 'weak/no-trade zone';
+  return `${result.size} size — ${agreeTxt} (CTE v3.2.2 full)`;
+}

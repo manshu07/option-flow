@@ -930,7 +930,12 @@ async function enrichWithFuturesAtr(cards, { readFuturesSnapshot, sessionDate, n
   return Promise.all(cards.map(async card => {
     try {
       const snapshot = await readFuturesSnapshot(card.symbol, sessionDate);
-      return adaptiveLevels({ ...card, atr: futuresAtr(snapshot, card.symbol, sessionDate, now), strategy: orbStrategy(snapshot, card, now), cte: cteForCard(snapshot, { session: sessionDate, bias: card.bias }) }, { now, moveStats: loadMoveStats(MOVE_STATS_DIR, card.symbol), levelGrid: loadLevelGrid(LEVEL_GRID_DIR, card.symbol) });
+      // Full CTE v3.2.2 (owner pine port) replaces the lite scorer on cards —
+      // cteData reads the last ~6 captured sessions + official daily closes.
+      const fullCte = typeof cteFullForCard === 'function'
+        ? cteFullForCard(process.cwd() + '/server/data/dhan', process.cwd(), { symbol: card.symbol, session: sessionDate, bias: card.bias, now })
+        : null;
+      return adaptiveLevels({ ...card, atr: futuresAtr(snapshot, card.symbol, sessionDate, now), strategy: orbStrategy(snapshot, card, now), cte: fullCte ?? cteForCard(snapshot, { session: sessionDate, bias: card.bias }) }, { now, moveStats: loadMoveStats(MOVE_STATS_DIR, card.symbol), levelGrid: loadLevelGrid(LEVEL_GRID_DIR, card.symbol) });
     } catch (error) {
       log(`advisor ATR unavailable for ${card.symbol}: ${String(error?.message || error)}`);
       return card;
@@ -1247,16 +1252,13 @@ export async function runAdvisor(market, { obsPath, watches, now = Date.now(), l
         return Boolean(prior?.early);
       });
       // Backfill CTE onto today's stored cards that predate the CTE pass
-      // (owner 2026-11-30: "aj ke cards me label add krdo") — one futures
-      // snapshot read per symbol, never touching older sessions.
-      if (typeof readFuturesSnapshot === 'function') {
-        const cteCache = new Map();
+      // (owner 2026-11-30: "aj ke cards me label add krdo") — full v3.2.2
+      // engine per symbol, never touching older sessions.
+      if (typeof cteFullForCard === 'function') {
         for (const card of existing) {
           if (card.date !== sessionDate || card.cte) continue;
-          try {
-            if (!cteCache.has(card.symbol)) cteCache.set(card.symbol, await readFuturesSnapshot(card.symbol, sessionDate));
-            card.cte = cteForCard(cteCache.get(card.symbol), { session: sessionDate, bias: card.bias });
-          } catch { /* leave without a label rather than fake one */ }
+          try { card.cte = cteFullForCard(process.cwd() + '/server/data/dhan', process.cwd(), { symbol: card.symbol, session: sessionDate, bias: card.bias, now: Date.now() }); }
+          catch { /* leave without a label rather than fake one */ }
         }
       }
       saveObservations(obsPath, [...freshCards, ...existing]);
