@@ -32,8 +32,9 @@ describe('levels and keys', () => {
   });
 
   it('observationKey separates re-entry cards from the original', () => {
-    expect(observationKey({ symbol: 'X', date: '2026-11-19' })).toBe('X|2026-11-19');
-    expect(observationKey({ symbol: 'X', date: '2026-11-19', reEntry: 1 })).toBe('X|2026-11-19:re1');
+    expect(observationKey({ symbol: 'X', date: '2026-11-19' })).toBe('X|2026-11-19|intraday');
+    expect(observationKey({ symbol: 'X', date: '2026-11-19', reEntry: 1 })).toBe('X|2026-11-19|intraday:re1');
+    expect(observationKey({ symbol: 'X', date: '2026-11-19', horizon: 'swing' })).toBe('X|2026-11-19|swing');
   });
 
   it('store write keeps an original SL card beside its re-entry when resolved history is capped', () => {
@@ -52,7 +53,7 @@ describe('levels and keys', () => {
       expect(reread).toHaveLength(2);
       expect(reread.find(card => !card.reEntry)).toMatchObject({ id: original.id, outcome: { status: 'sl', r: -1 } });
       expect(reread.find(card => card.reEntry === 1)).toMatchObject({ id: reEntry.id, outcome: { status: 'open', r: null } });
-      expect(new Set(reread.map(observationKey))).toEqual(new Set([original.id, reEntry.id]));
+      expect(new Set(reread.map(observationKey))).toEqual(new Set([observationKey(original), observationKey(reEntry)]));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

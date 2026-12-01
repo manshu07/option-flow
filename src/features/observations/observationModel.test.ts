@@ -14,12 +14,13 @@ import {
 
 describe('Observation identity', () => {
   it('uses symbol and session date as the card identity', () => {
-    expect(observationKey({ id: 'timestamp-id', symbol: 'NIFTY', date: '2026-11-16' })).toBe('NIFTY|2026-11-16');
+    expect(observationKey({ id: 'timestamp-id', symbol: 'NIFTY', date: '2026-11-16' })).toBe('NIFTY|2026-11-16|intraday');
   });
 
   it('separates re-entry cards from the original by a :re suffix', () => {
-    expect(observationKey({ symbol: 'NIFTY', date: '2026-11-16', reEntry: 1 })).toBe('NIFTY|2026-11-16:re1');
-    expect(observationKey({ symbol: 'NIFTY', date: '2026-11-16', reEntry: 2 })).toBe('NIFTY|2026-11-16:re2');
+    expect(observationKey({ symbol: 'NIFTY', date: '2026-11-16', reEntry: 1 })).toBe('NIFTY|2026-11-16|intraday:re1');
+    expect(observationKey({ symbol: 'NIFTY', date: '2026-11-16', reEntry: 2 })).toBe('NIFTY|2026-11-16|intraday:re2');
+    expect(observationKey({ symbol: 'NIFTY', date: '2026-11-16', horizon: 'positional' })).toBe('NIFTY|2026-11-16|positional');
     const original = { id: 'a', symbol: 'NIFTY', date: '2026-11-16' };
     const reentry = { id: 'b', symbol: 'NIFTY', date: '2026-11-16', reEntry: 1 };
     expect(uniqueObservationCards([original, reentry])).toEqual([original, reentry]);
@@ -183,5 +184,32 @@ describe('filterObservationCards', () => {
     expect(filterObservationCards(cards, {})).toHaveLength(3);
     expect(filterObservationCards(cards, { signal: 'jev', query: 'j2' }).map((c: { id: string }) => c.id)).toEqual(['j2']);
     expect(filterObservationCards(cards, { signal: 'early', query: 'j' })).toHaveLength(0);
+  });
+});
+
+describe('horizon lanes', () => {
+  const laneCard = (id: string, horizon?: 'intraday' | 'swing' | 'positional') => ({
+    id, symbol: 'NIFTY', date: '2026-11-16', entry: 100, horizon,
+  });
+
+  it('one symbol may hold an intraday AND a swing card the same day (separate lanes)', () => {
+    const intraday = laneCard('i', 'intraday');
+    const swing = laneCard('s', 'swing');
+    const duplicateSwing = laneCard('s2', 'swing');
+    expect(uniqueObservationCards([intraday, swing, duplicateSwing])).toEqual([intraday, swing]);
+  });
+
+  it('cards without a horizon default to the intraday lane', () => {
+    const legacy = laneCard('legacy');
+    expect(uniqueObservationCards([legacy, laneCard('i', 'intraday')])).toHaveLength(1);
+    expect(observationKey(legacy)).toBe('NIFTY|2026-11-16|intraday');
+  });
+
+  it('filters by horizon lane', () => {
+    const cards = [laneCard('i', 'intraday'), laneCard('s', 'swing'), laneCard('p', 'positional'), laneCard('u')];
+    expect(filterObservationCards(cards, { horizon: 'all' })).toHaveLength(4);
+    expect(filterObservationCards(cards, { horizon: 'intraday' }).map(c => (c as { id: string }).id)).toEqual(['i', 'u']);
+    expect(filterObservationCards(cards, { horizon: 'swing' }).map(c => (c as { id: string }).id)).toEqual(['s']);
+    expect(filterObservationCards(cards, { horizon: 'positional' }).map(c => (c as { id: string }).id)).toEqual(['p']);
   });
 });

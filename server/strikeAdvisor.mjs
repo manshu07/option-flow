@@ -395,7 +395,7 @@ export function earlyCards(market, date, now, existing = [], { max = 2, minExpec
         continue;
       }
     }
-    const key = `${mover.symbol}|${date}`;
+    const key = `${mover.symbol}|${date}|intraday`;
     if (seen.has(key)) continue;
     const series = (market.series ?? []).find(item => item?.s === mover.symbol);
     const chain = chooseChain(series, now, mover.symbol);
@@ -458,7 +458,11 @@ export function earlyCards(market, date, now, existing = [], { max = 2, minExpec
 
 export function observationKey(card) {
   const suffix = card?.reEntry ? `:re${card.reEntry}` : '';
-  if (typeof card?.symbol === 'string' && typeof card?.date === 'string') return `${card.symbol}|${card.date}${suffix}`;
+  // Horizon is part of the key (owner 2026-12-01): a symbol's best intraday
+  // and best swing are separate lanes, never one dedupe bucket. Cards that
+  // predate lanes default to intraday so old keys stay stable.
+  const horizon = typeof card?.horizon === 'string' && card.horizon ? card.horizon : 'intraday';
+  if (typeof card?.symbol === 'string' && typeof card?.date === 'string') return `${card.symbol}|${card.date}|${horizon}${suffix}`;
   return typeof card?.id === 'string' && card.id.length ? `id:${card.id}` : null;
 }
 
@@ -542,7 +546,7 @@ export function retainObservations(cards, maxCards = MAX_CARDS) {
   // A re-entry depends on its original SL card for audit/history. Pin that
   // original even when ordinary resolved history is evicted at the store cap.
   const reEntryOriginalKeys = new Set(unique.filter(card => card?.reEntry)
-    .map(card => `${card.symbol}|${card.date}`));
+    .map(card => observationKey(card)?.replace(/:re\d+$/, '')).filter(Boolean));
   const pinnedOriginals = new Set(resolved.filter(card => !card?.reEntry
     && reEntryOriginalKeys.has(observationKey(card))));
   const resolvedToKeep = Math.max(0, limit - unresolved.length - pinnedOriginals.size);
@@ -845,7 +849,10 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
     levelsBasis: useBacktest ? 'backtest+decay' : useHistory ? 'history+decay' : 'ATR+decay',
     // A card sized on a multi-session move is a swing, and the journal keeps
     // grading it until this date instead of leaving it open after day one.
-    horizon: days >= 1 ? 'swing' : 'intraday',
+    // Horizon is its own lane (owner 2026-12-01: "all kind of trade dekhne
+    // chahiye"): intraday 0–1D, swing 2–4D, positional ≥1 week. The journal
+    // carry-over and the dedupe key both read this field.
+    horizon: days >= 5 ? 'positional' : days >= 1 ? 'swing' : 'intraday',
     holdTill: (() => {
       const start = Date.parse(`${card?.date ?? ''}T00:00:00+05:30`);
       if (!Number.isFinite(start)) return null;
@@ -1081,7 +1088,19 @@ export async function runAdvisor(market, { obsPath, watches, now = Date.now(), l
       ? (Number(niftySeries.sp) / Number(niftySeries.pc) - 1) * 100 : 0;
     const indexGate = Number(process.env.ADVISOR_INDEX_GATE ?? 0.3);
     const indexTrend = niftyChg <= -indexGate ? 'down' : niftyChg >= indexGate ? 'up' : 'flat';
-    const directionAllows = bias => indexTrend === 'flat' ? true : (indexTrend === 'down' ? bias !== 'bullish' : bias !== 'bearish');
+    // Horizon lanes + CTE override (owner 2026-12-01): a counter-tape card is
+    // no longer blanket-blocked when the SYMBOL's own full-CTE trend agrees
+    // with the card's bias (strong stock on a red tape; trend-aligned shorts).
+    // No CTE verdict yet -> old blanket block stays (conservative).
+    const cteOverride = String(process.env.ADVISOR_CTE_GATE ?? '1') !== '0';
+    const directionAllows = (bias, cteDir) => {
+      if (indexTrend === 'flat') return true;
+      const tapeContradicts = indexTrend === 'down' ? bias === 'bullish' : bias === 'bearish';
+      if (!tapeContradicts) return true;
+      if (cteOverride && typeof cteDir === 'string'
+        && ((bias === 'bullish' && cteDir === 'bullish') || (bias === 'bearish' && cteDir === 'bearish'))) return true;
+      return false;
+    };
     if (indexTrend !== 'flat') log(`advisor direction gate: NIFTY ${niftyChg.toFixed(2)}% -> ${indexTrend} tape; counter-trend cards blocked`);
 
     // Model candidates are already built; validate them before they occupy a
@@ -1089,7 +1108,7 @@ export async function runAdvisor(market, { obsPath, watches, now = Date.now(), l
     const pricedModelCards = await enrichWithFuturesAtr(modelCards, { readFuturesSnapshot, sessionDate, now, log });
     const acceptedModelCards = [];
     for (const card of pricedModelCards) {
-      if (!directionAllows(card.bias)) {
+      if (!directionAllows(card.bias, card.cte?.dir)) {
         skipped.push({ symbol: card.symbol, reason: `direction gate: index ${indexTrend}` });
         log(`advisor direction gate: ${card.symbol} ${card.bias} blocked (index ${indexTrend})`);
         continue;
@@ -1177,7 +1196,7 @@ export async function runAdvisor(market, { obsPath, watches, now = Date.now(), l
     const cardsToFinish = await enrichWithFuturesAtr([...early, ...reCards], { readFuturesSnapshot, sessionDate, now, log });
     const kept = [];
     for (const card of cardsToFinish) {
-      if (!directionAllows(card.bias)) {
+      if (!directionAllows(card.bias, card.cte?.dir)) {
         sectorBudget.release(card);
         skipped.push({ symbol: card.symbol, reason: `direction gate: index ${indexTrend}` });
         log(`advisor direction gate: ${card.symbol} ${card.bias} blocked (index ${indexTrend})`);
@@ -1197,9 +1216,23 @@ export async function runAdvisor(market, { obsPath, watches, now = Date.now(), l
       kept.push(card);
     }
     const cards = [...acceptedModelCards, ...kept];
+    // One best candidate PER LANE per pass (owner 2026-12-01): a symbol may
+    // appear once as intraday AND once as swing/positional, but never twice
+    // in the same lane — the weaker proposal's sector slot is released.
+    const laneBest = new Map();
+    for (const card of dedupeObservations(cards)) {
+      const lane = `${card.symbol}|${typeof card.horizon === 'string' && card.horizon ? card.horizon : 'intraday'}`;
+      const prev = laneBest.get(lane);
+      if (!prev) { laneBest.set(lane, card); continue; }
+      const better = (card.quality ?? -1) > (prev.quality ?? -1) ? card : prev;
+      const loser = better === card ? prev : card;
+      sectorBudget.release(loser);
+      laneBest.set(lane, better);
+    }
+    const laneCards = [...laneBest.values()];
     const { skipped: modelSkipped } = decisions;
     skipped.push(...modelSkipped);
-    if (cards.length) {
+    if (laneCards.length) {
       const existing = loadObservations(obsPath);
       const existingByKey = new Map(existing.map(card => [observationKey(card), card]).filter(([key]) => Boolean(key)));
       // NEVER re-emit an existing key (owner 2026-11-30, HAL/GODFRYPHLP day: each
@@ -1304,7 +1337,7 @@ export async function runAdvisor(market, { obsPath, watches, now = Date.now(), l
       }
     }
     for (const s of skipped) log(`advisor skipped ${s.symbol}: ${s.reason}`);
-    return { written: cards.length, cards };
+    return { written: laneCards.length, cards: laneCards };
   } catch (error) {
     log(`advisor failed (observations unchanged): ${String(error?.message || error)}`);
     return { skipped: 'failed', error: String(error?.message || error) };
@@ -1340,7 +1373,7 @@ export function mcxCards(market, date, now, existing = [], { readFuturesSnapshot
   for (const series of Array.isArray(market?.series) ? market.series : []) {
     if (series?.exchange !== 'MCX' || !series?.s) continue;
     const symbol = series.s;
-    const key = `${symbol}|${date}`;
+    const key = `${symbol}|${date}|intraday`;
     if (seen.has(key)) continue;
     const sp = Number(series.sp);
     const pc = Number(series.pc);
@@ -1395,7 +1428,7 @@ export function mcxCards(market, date, now, existing = [], { readFuturesSnapshot
           const sl = Math.round(entry * (1 - delta * adverse.p85 / 100) * 20) / 20;
           const rr = Math.abs(tgt1 - entry) / Math.max(entry - sl, 0.05);
           if (rr >= 2) {
-            const key = `${symbol}|${date}`;
+            const key = `${symbol}|${date}|intraday`;
             if (!seen.has(key)) {
               seen.add(key);
               out.push({

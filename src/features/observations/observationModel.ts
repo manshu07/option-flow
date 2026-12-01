@@ -102,6 +102,9 @@ export interface ObservationCard {
   early?: 'build-fast' | 'momentum' | 'mcx' | null;
   /** Set on re-entry cards: one fresh card after an SL-hit contract recovers to cost. */
   reEntry?: number;
+  /** Trade-horizon lane: intraday (0–1D), swing (2–4D), positional (≥1 week). */
+  horizon?: 'intraday' | 'swing' | 'positional' | null;
+  holdTill?: string | null;
   oiChangePct: number | null;
   gamma?: ObservationGamma | null;
   atr?: { value: number; barMinutes: number; state: 'compressed' | 'normal' | 'expanded' } | null;
@@ -282,11 +285,13 @@ export interface ObservationIdentity {
   date?: unknown;
   at?: unknown;
   reEntry?: number;
+  horizon?: unknown;
 }
 
 export function observationKey(card: ObservationIdentity): string | null {
   const suffix = card.reEntry ? `:re${card.reEntry}` : '';
-  if (typeof card.symbol === 'string' && typeof card.date === 'string') return `${card.symbol}|${card.date}${suffix}`;
+  const horizon = typeof card.horizon === 'string' && card.horizon ? card.horizon : 'intraday';
+  if (typeof card.symbol === 'string' && typeof card.date === 'string') return `${card.symbol}|${card.date}|${horizon}${suffix}`;
   return typeof card.id === 'string' && card.id.length ? `id:${card.id}` : null;
 }
 
@@ -333,9 +338,9 @@ export type ObservationPcrFilter = 'all' | 'lt1' | 'gte1';
  * `query` matches symbol, contract (e.g. 128CE) and expiry, case-insensitive;
  * every whitespace-separated token must match.
  */
-export function filterObservationCards<T extends ObservationIdentity & { early?: 'build-fast' | 'momentum' | 'mcx' | null; quality?: number | null; pcrAtEntry?: number | null; strike?: number | null; side?: string | null; expiry?: string | null; exchange?: string | null }>(
+export function filterObservationCards<T extends ObservationIdentity & { early?: 'build-fast' | 'momentum' | 'mcx' | null; quality?: number | null; pcrAtEntry?: number | null; strike?: number | null; side?: string | null; expiry?: string | null; exchange?: string | null; horizon?: 'intraday' | 'swing' | 'positional' | null }>(
   cards: readonly T[],
-  { signal = 'all', confidence = 'all', pcr = 'all', query = '', exchange = 'NSE' }: { signal?: ObservationSignal; confidence?: ObservationConfidence; pcr?: ObservationPcrFilter; query?: string; exchange?: string } = {},
+  { signal = 'all', confidence = 'all', pcr = 'all', query = '', exchange = 'NSE', horizon = 'all' }: { signal?: ObservationSignal; confidence?: ObservationConfidence; pcr?: ObservationPcrFilter; query?: string; exchange?: string; horizon?: 'all' | 'intraday' | 'swing' | 'positional' } = {},
 ): T[] {
   const floor = confidence === 'all' ? null : Number(confidence) / 100;
   const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -346,6 +351,9 @@ export function filterObservationCards<T extends ObservationIdentity & { early?:
     // Exchange separation (owner 2026-11-30): MCX cards appear ONLY under the
     // MCX filter — NSE/BSE never mixes MCX in. The old 'all' view is gone.
     if ((card.exchange ?? 'NSE') !== exchange) return false;
+    // Horizon lane filter (owner 2026-12-01): each trade type surfaces alone.
+    const cardHorizon = card.horizon ?? 'intraday';
+    if (horizon !== 'all' && cardHorizon !== horizon) return false;
     if (pcr === 'lt1' && !(finite(card.pcrAtEntry) && card.pcrAtEntry < 1)) return false;
     if (pcr === 'gte1' && !(finite(card.pcrAtEntry) && card.pcrAtEntry >= 1)) return false;
     if (floor != null) {

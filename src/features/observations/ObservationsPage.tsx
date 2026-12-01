@@ -54,6 +54,14 @@ const PCR_OPTIONS: readonly CapsuleOption<(typeof PCR_FILTERS)[number]>[] = [
   { value: 'gte1', label: 'PCR ≥ 1' },
 ];
 const CLUB_MODES = ['flat', 'symbol'] as const;
+const HORIZON_FILTERS = ['all', 'intraday', 'swing', 'positional'] as const;
+const HORIZON_OPTIONS: readonly CapsuleOption<(typeof HORIZON_FILTERS)[number]>[] = [
+  { value: 'all', label: 'All TF' },
+  { value: 'intraday', label: 'Intraday' },
+  { value: 'swing', label: 'Swing' },
+  { value: 'positional', label: 'Positional' },
+];
+const formatHorizon = (card: { horizon?: 'intraday' | 'swing' | 'positional' | null }): string => card.horizon === 'swing' ? 'SWING' : card.horizon === 'positional' ? 'POSITIONAL' : 'INTRADAY';
 const CLUB_OPTIONS: readonly CapsuleOption<(typeof CLUB_MODES)[number]>[] = [
   { value: 'flat', label: 'Flat' },
   { value: 'symbol', label: 'Club by symbol' },
@@ -498,6 +506,7 @@ export const Card = memo(function Card({ card, spots, futuresTicks, optionTicks 
         <h3 className="obs-card__symbol">{card.symbol}</h3>
         <span className={`obs-card__contract ${up ? 'is-up' : 'is-down'}`}>{card.strike}{card.side}{expiry ? ` · ${expiry}` : ''}</span>
         <span className={`obs-card__bias ${up ? 'is-up' : 'is-down'}`}>{up ? 'bullish' : 'bearish'} · {card.reEntry ? 'RE-ENTRY' : card.early ? `EARLY (${card.early})` : Number.isFinite(card.quality) ? `quality ${(card.quality * 100).toFixed(0)}%` : 'quality unavailable'}</span>
+        <span className={`obs-card__horizon obs-card__horizon--${card.horizon ?? 'intraday'}${card.horizon && card.horizon !== 'intraday' ? ' obs-card__horizon--lane' : ''}`} title={`Trade horizon: ${card.horizon === 'swing' ? '2–4 day swing hold' : card.horizon === 'positional' ? 'multi-week positional hold' : 'intraday (exit same session)'}`}>{formatHorizon(card)}</span>
         {(() => {
           const ivr = card.ivRank;
           if (!ivr || !ivr.enough || typeof ivr.rank !== 'number') return null;
@@ -623,18 +632,19 @@ export function ObservationsPage({ tabs }: { tabs?: ReactNode }) {
   const [signal, setSignal] = useRememberedChoice('observations.signal:v1', SIGNAL_FILTERS, 'all');
   const [confidence, setConfidence] = useRememberedChoice('observations.confidence:v1', CONFIDENCE_FILTERS, 'all');
   const [pcrFilter, setPcrFilter] = useRememberedChoice('observations.pcr:v1', PCR_FILTERS, 'all');
+  const [horizonFilter, setHorizonFilter] = useRememberedChoice('observations.horizon:v1', HORIZON_FILTERS, 'all');
   const [exchangeFilter, setExchangeFilter] = useRememberedChoice('observations.exchange:v1', ['NSE', 'MCX'], 'NSE');
   const [search, setSearch] = useRemembered('observations.search:v1', raw => (typeof raw === 'string' ? raw : undefined), '');
   const pageSize = Number(pageSizeChoice) || 10;
   const todayDate = marketParts(Date.now()).dateKey;
   const todayCount = cards?.filter(card => card.date === todayDate).length ?? 0;
   const filtered = useMemo(
-    () => (cards == null ? null : filterObservationCards(cards, { signal, confidence, pcr: pcrFilter, query: search, exchange: exchangeFilter })),
-    [cards, signal, confidence, pcrFilter, search, exchangeFilter],
+    () => (cards == null ? null : filterObservationCards(cards, { signal, confidence, pcr: pcrFilter, query: search, exchange: exchangeFilter, horizon: horizonFilter })),
+    [cards, signal, confidence, pcrFilter, search, exchangeFilter, horizonFilter],
   );
   const pageData = filtered == null ? null : paginateObservationCards(filtered, page, pageSize);
   const clubs = useMemo(() => pageData ? clubBySymbol(pageData.items) : [], [pageData]);
-  useEffect(() => { setPage(1); }, [cards?.length, view, pageSize, signal, confidence, pcrFilter, search, exchangeFilter]);
+  useEffect(() => { setPage(1); }, [cards?.length, view, pageSize, signal, confidence, pcrFilter, search, exchangeFilter, horizonFilter]);
   // Always track the three indices' futures; add every card symbol + its exact option contract.
   const trackedSymbols = useMemo(
     () => [...new Set([...INDEX_SYMBOLS, ...(cards ?? []).map(card => card.symbol)])],
@@ -711,6 +721,14 @@ export function ObservationsPage({ tabs }: { tabs?: ReactNode }) {
         onChange={next => { setPcrFilter(next); setPage(1); }}
         ariaLabel="PCR filter"
         groupId="observations-pcr"
+        size="page"
+      />
+      <CapsuleSegmented
+        options={HORIZON_OPTIONS}
+        value={horizonFilter}
+        onChange={next => { setHorizonFilter(next); setPage(1); }}
+        ariaLabel="Trade horizon lane"
+        groupId="observations-horizon"
         size="page"
       />
       <input
