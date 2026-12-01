@@ -2,8 +2,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { createGzip, createGunzip } from 'node:zlib';
 import { gzip, gzipSync, gunzip, gunzipSync } from 'node:zlib';
 import { promisify } from 'node:util';
+import { pipeline } from 'node:stream/promises';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { isMarketSessionTime, marketSessionBounds } from '../src/lib/marketSession.ts';
 import { isFullOptionChainSnapshot, isFullOptionChainSnapshotCollection } from './optionChainSnapshots.mjs';
 
@@ -411,6 +414,7 @@ function validateArchiveEntries(entries) {
     if (entry.firstAt != null && !Number.isSafeInteger(entry.firstAt)) fail('ARCHIVE_INDEX_INVALID', 'Archive index has an invalid firstAt.');
     if (entry.lastAt != null && !Number.isSafeInteger(entry.lastAt)) fail('ARCHIVE_INDEX_INVALID', 'Archive index has an invalid lastAt.');
     if (entry.archiveFingerprint != null && !/^sha256:[0-9a-f]{64}$/.test(entry.archiveFingerprint)) fail('ARCHIVE_INDEX_INVALID', 'Archive index has an invalid archive fingerprint.');
+    if (entry.payloadHash != null && !/^sha256:[0-9a-f]{64}$/.test(entry.payloadHash)) fail('ARCHIVE_INDEX_INVALID', 'Archive index has an invalid payload hash.');
     if (entry.futuresCoverage != null && (!entry.futuresCoverage || typeof entry.futuresCoverage !== 'object' || Array.isArray(entry.futuresCoverage))) fail('ARCHIVE_INDEX_INVALID', 'Archive index has invalid futures coverage.');
   }
   return entries;
@@ -567,6 +571,166 @@ async function removeOlderAsync({ archiveRoot, scanDir, entries, providerId, kee
   return true;
 }
 
+// ── Streaming writer (2026-12-01 OOM fix) ────────────────────────────────
+// The old writer parsed EVERY minute/futures/chain file of a day into one
+// object and JSON.stringify'ed it — 1.1 GB of raw minutes became several GB
+// of objects and a >512 MB string, which crashed the API every boot after
+// close (Nov 27 "Invalid string length", Dec 1 full OOM crash-loop). The
+// streaming path holds one file at a time and never builds the payload.
+function sourceFileList(scanDir, date) {
+  requireDate(date);
+  const day = path.join(scanDir, date);
+  let dayStat;
+  try { dayStat = fs.statSync(day); } catch { fail('ARCHIVE_MISSING', `No captured session for ${date}.`); }
+  if (!dayStat.isDirectory()) fail('ARCHIVE_MISSING', `No captured session for ${date}.`);
+  const indexFile = path.join(day, INDEX_FILE);
+  if (!fs.existsSync(indexFile)) fail('ARCHIVE_MISSING', `Replay minute index is missing for ${date}.`);
+  const files = [{ name: INDEX_FILE, file: indexFile }];
+  for (const entry of fs.readdirSync(day, { withFileTypes: true })) {
+    const minute = MINUTE.test(entry.name) ? entry.name : entry.name.replace(/\.json$/, '');
+    if (!entry.isFile() || !MINUTE.test(minute) || !(entry.name === minute || entry.name === `${minute}.json`)) continue;
+    files.push({ name: `${minute}.json`, file: path.join(day, entry.name) });
+  }
+  const futuresDir = path.join(day, 'futures');
+  if (fs.existsSync(futuresDir) && fs.statSync(futuresDir).isDirectory()) {
+    for (const entry of fs.readdirSync(futuresDir, { withFileTypes: true })) {
+      if (!entry.name.endsWith('.json') || !entry.isFile()) continue;
+      const symbol = entry.name.slice(0, -5);
+      if (!SYMBOL.test(symbol)) fail('ARCHIVE_FUTURES_INVALID', `Invalid futures file ${entry.name}.`);
+      files.push({ name: `futures/${entry.name}`, file: path.join(futuresDir, entry.name) });
+    }
+  }
+  const chainsDir = path.join(day, 'chains');
+  if (fs.existsSync(chainsDir) && fs.statSync(chainsDir).isDirectory()) {
+    for (const entry of fs.readdirSync(chainsDir, { withFileTypes: true })) {
+      if (!entry.name.endsWith('.json') || !entry.isFile()) continue;
+      const symbol = entry.name.slice(0, -5);
+      if (!SYMBOL.test(symbol)) fail('ARCHIVE_CHAIN_INVALID', `Invalid chain file ${entry.name}.`);
+      files.push({ name: `chains/${entry.name}`, file: path.join(chainsDir, entry.name) });
+    }
+  }
+  return files.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function readSourcePiece(entry, date, kind) {
+  let bytes;
+  try { bytes = fs.readFileSync(entry.file); }
+  catch { fail('ARCHIVE_MISSING', `${entry.name} is missing for ${date}.`); }
+  let value;
+  try { value = JSON.parse(bytes.toString('utf8')); }
+  catch { fail('ARCHIVE_JSON_INVALID', `${entry.name} is not valid JSON.`); }
+  if (kind === 'futures') {
+    const symbol = path.basename(entry.name, '.json');
+    if (!value || typeof value !== 'object' || value.symbol !== symbol || value.session !== date || !Array.isArray(value.months)) {
+      fail('ARCHIVE_FUTURES_INVALID', `Futures ${symbol} is invalid for ${date}.`);
+    }
+    return value.snapshots ?? value;
+  }
+  if (kind === 'chains') {
+    const symbol = path.basename(entry.name, '.json');
+    if (!isFullOptionChainSnapshotCollection(value, symbol, date)) fail('ARCHIVE_CHAIN_INVALID', `Chain snapshot ${symbol} is invalid for ${date}.`);
+    return value.snapshots;
+  }
+  return value;
+}
+
+function streamingSourceFingerprint(scanDir, date) {
+  const hash = crypto.createHash('sha256');
+  for (const entry of sourceFileList(scanDir, date)) {
+    let bytes;
+    try { bytes = fs.readFileSync(entry.file); }
+    catch { fail('ARCHIVE_MISSING', `${entry.name} is missing for ${date}.`); }
+    hash.update(entry.name).update('\0').update(bytes).update('\0');
+  }
+  return `sha256:${hash.digest('hex')}`;
+}
+
+function coverageForSnapshot(snapshot) {
+  return coverageFor(snapshot);
+}
+
+/** Stream every source file through the gzip stream, validating one piece at a
+ *  time; returns the metadata bits the index needs and the uncompressed SHA-256. */
+function writeStreamingArchive({ scanDir, date, providerId, minutesIndex, target, temporary }) {
+  return new Promise((resolve, reject) => {
+    const gzipStream = createGzip({ level: 6 });
+    const out = createWriteStream(temporary);
+    const payloadHash = crypto.createHash('sha256');
+    const failWith = error => reject(error instanceof ArchiveError ? error : new ArchiveError('ARCHIVE_FAILED', error?.message || 'Archive failed.'));
+    gzipStream.on('error', failWith);
+    out.on('error', failWith);
+    const futuresCoverage = {};
+    const futuresSymbols = [];
+    pipeline(gzipStream, out).then(() => resolve({ payloadHash: `sha256:${payloadHash.digest('hex')}`, futuresCoverage, futuresSymbols })).catch(reject);
+    const write = chunk => new Promise((done, error) => { payloadHash.update(chunk); gzipStream.write(chunk, 'utf8', error); done(); });
+    (async () => {
+      await write(`{"schemaVersion":1,"providerId":${JSON.stringify(providerId)},"date":${JSON.stringify(date)},"minutesIndex":${JSON.stringify(minutesIndex)},"minutes":{`);
+      let first = true;
+      const day = path.join(scanDir, date);
+      for (const entry of fs.readdirSync(day, { withFileTypes: true })) {
+        const minute = entry.name.replace(/\.json$/, '');
+        if (!entry.isFile() || !MINUTE.test(minute) || !(entry.name === minute || entry.name === `${minute}.json`)) continue;
+        let bytes;
+        try { bytes = fs.readFileSync(path.join(day, entry.name)); }
+        catch { fail('ARCHIVE_MISSING', `Minute ${minute} is missing for ${date}.`); }
+        try { JSON.parse(bytes.toString('utf8')); }
+        catch { fail('ARCHIVE_JSON_INVALID', `Minute ${minute} is not valid JSON.`); }
+        await write(`${first ? '' : ','}${JSON.stringify(minute)}:`);
+        await write(bytes);
+        first = false;
+      }
+      await write(`},"futures":{`);
+      first = true;
+      const futuresDir = path.join(day, 'futures');
+      if (fs.existsSync(futuresDir) && fs.statSync(futuresDir).isDirectory()) {
+        for (const entry of fs.readdirSync(futuresDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+          if (!entry.name.endsWith('.json') || !entry.isFile()) continue;
+          const symbol = entry.name.slice(0, -5);
+          const snapshot = readSourcePiece({ name: `futures/${entry.name}`, file: path.join(futuresDir, entry.name) }, date, 'futures');
+          futuresCoverage[symbol] = coverageForSnapshot(snapshot);
+          futuresSymbols.push(symbol);
+          await write(`${first ? '' : ','}${JSON.stringify(symbol)}:`);
+          await write(JSON.stringify(snapshot));
+          first = false;
+        }
+      }
+      await write(`},"chains":{`);
+      first = true;
+      const chainsDir = path.join(day, 'chains');
+      if (fs.existsSync(chainsDir) && fs.statSync(chainsDir).isDirectory()) {
+        for (const entry of fs.readdirSync(chainsDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+          if (!entry.name.endsWith('.json') || !entry.isFile()) continue;
+          const symbol = entry.name.slice(0, -5);
+          const snapshots = readSourcePiece({ name: `chains/${entry.name}`, file: path.join(chainsDir, entry.name) }, date, 'chains');
+          await write(`${first ? '' : ','}${JSON.stringify(symbol)}:`);
+          await write(JSON.stringify(snapshots));
+          first = false;
+        }
+      }
+      await write('}}');
+      gzipStream.end();
+    })().catch(failWith);
+  });
+}
+
+/** Byte-exact verification: gunzip the written file and hash the uncompressed
+ *  bytes — never parses the payload in-process (the rule since the OOM). */
+function verifyArchiveStreamHash(file, expectedHash) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const gunzipStream = createGunzip();
+    gunzipStream.on('error', error => reject(new ArchiveError('ARCHIVE_VERIFY_FAILED', `Archive stream verification failed: ${error.message}`)));
+    const source = createReadStream(file);
+    source.on('error', error => reject(new ArchiveError('ARCHIVE_MISSING', `Unable to read archive: ${error.message}`)));
+    source.pipe(gunzipStream);
+    gunzipStream.on('data', chunk => hash.update(chunk));
+    gunzipStream.on('end', () => {
+      if (`sha256:${hash.digest('hex')}` !== expectedHash) reject(new ArchiveError('ARCHIVE_VERIFY_FAILED', 'Archive bytes failed verification.'));
+      else resolve(true);
+    });
+  });
+}
+
 export async function archiveSession(scanDir, providerId, date, options = {}) {
   requireDate(date);
   const archiveRoot = path.resolve(options.archiveRoot || path.join(path.dirname(scanDir), 'archives'));
@@ -574,26 +738,34 @@ export async function archiveSession(scanDir, providerId, date, options = {}) {
   const entries = await readArchiveIndexAsync(archiveRoot);
   const previous = entries.find(entry => entry.providerId === providerId && entry.date === date);
   const rawDay = path.join(scanDir, date);
-  let source = null;
   let rawExists = false;
   try { rawExists = (await fsp.stat(rawDay)).isDirectory(); } catch { /* absent raw session */ }
-  if (rawExists) source = await readSourceAsync(scanDir, date);
 
-  if (!source && previous) {
-    await verifyRetentionArchive(target, previous);
+  const removeOlder = async currentEntries => {
     const keep = keepCount(options.keep ?? process.env.MF_ARCHIVE_KEEP);
-    await removeOlderAsync({ archiveRoot, scanDir, entries, providerId, keep });
-    return entries.find(entry => entry.providerId === providerId && entry.date === date) || previous;
-  }
-  if (!source) fail('ARCHIVE_MISSING', `No captured session for ${date}.`);
-  source.providerId = providerId;
-  source.date = date;
+    await removeOlderAsync({ archiveRoot, scanDir, entries: currentEntries, providerId, keep });
+  };
 
-  if (previous?.sourceFingerprint === source.sourceFingerprint) {
+  if (!rawExists) {
+    if (previous) {
+      await verifyRetentionArchive(target, previous);
+      await removeOlder(entries);
+      return entries.find(entry => entry.providerId === providerId && entry.date === date) || previous;
+    }
+    fail('ARCHIVE_MISSING', `No captured session for ${date}.`);
+  }
+  // Streaming fingerprint: hash every source file one at a time — the day is
+  // never loaded into memory (Dec 1 OOM: 1.1 GB of minutes → 4 GB heap).
+  const sourceFingerprint = streamingSourceFingerprint(scanDir, date);
+
+  if (previous?.sourceFingerprint === sourceFingerprint) {
     try {
-      await verifyArchiveAsync(target, source, { providerId, date });
-      const keep = keepCount(options.keep ?? process.env.MF_ARCHIVE_KEEP);
-      await removeOlderAsync({ archiveRoot, scanDir, entries, providerId, keep });
+      if (previous.payloadHash) await verifyArchiveStreamHash(target, previous.payloadHash);
+      // Legacy archive (pre-payloadHash): the source fingerprint already proved
+      // the raw files unchanged, so identity + spot-check are the honest check
+      // that does not parse a gigabyte day in-process.
+      else await verifyArchiveAsync(target, null, { providerId, date });
+      await removeOlder(entries);
       await fsp.rm(rawDay, { recursive: true, force: true });
       return previous;
     } catch (error) {
@@ -601,32 +773,40 @@ export async function archiveSession(scanDir, providerId, date, options = {}) {
     }
   }
 
-  const payload = {
-    schemaVersion: 1,
-    providerId,
-    date,
-    minutesIndex: source.minutesIndex,
-    minutes: source.minutes,
-    futures: source.futures,
-    ...(Object.keys(source.chains ?? {}).length ? { chains: source.chains } : {}),
-  };
+  const minutesIndex = sourceIndexValue(await readJsonAsync(path.join(rawDay, INDEX_FILE), 'ARCHIVE_INDEX_INVALID', 'Replay minute index'));
   await fsp.mkdir(path.dirname(target), { recursive: true });
   const temporary = path.join(path.dirname(target), `.${date}.${process.pid}.${Date.now()}.tmp`);
+  let payloadHash;
+  let futuresCoverage;
+  let futuresSymbols;
   try {
-    await fsp.writeFile(temporary, await gzipAsync(Buffer.from(JSON.stringify(payload))));
+    ({ payloadHash, futuresCoverage, futuresSymbols } = await writeStreamingArchive({ scanDir, date, providerId, minutesIndex, target, temporary }));
     await fsp.rename(temporary, target);
   } finally {
     await fsp.rm(temporary, { force: true }).catch(() => {});
   }
-  await verifyArchiveAsync(target, source);
+  await verifyArchiveStreamHash(target, payloadHash);
   const archivedAt = typeof options.now === 'function' ? options.now() : Date.now();
-  const metadata = await metadataForAsync(payload, target, new Date(archivedAt).toISOString(), source.sourceFingerprint);
+  const stat = await fsp.stat(target);
+  const metadata = {
+    providerId,
+    date,
+    minutesCount: minutesIndex.length,
+    futuresSymbols: futuresSymbols.sort(),
+    sizeBytes: stat.size,
+    archiveFingerprint: await archiveFingerprintAsync(target),
+    firstAt: minutesIndex[0]?.[1] ?? null,
+    lastAt: minutesIndex.at(-1)?.[1] ?? null,
+    futuresCoverage,
+    archivedAt: new Date(archivedAt).toISOString(),
+    sourceFingerprint,
+    payloadHash,
+  };
   const withoutPrevious = entries.filter(entry => !(entry.providerId === providerId && entry.date === date));
   withoutPrevious.push(metadata);
   withoutPrevious.sort((a, b) => a.providerId.localeCompare(b.providerId) || a.date.localeCompare(b.date));
   await writeArchiveIndexAsync(archiveRoot, withoutPrevious);
-  const keep = keepCount(options.keep ?? process.env.MF_ARCHIVE_KEEP);
-  await removeOlderAsync({ archiveRoot, scanDir, entries: withoutPrevious, providerId, keep });
+  await removeOlder(withoutPrevious);
   await fsp.rm(rawDay, { recursive: true, force: true });
   return withoutPrevious.find(entry => entry.providerId === providerId && entry.date === date) || metadata;
 }
