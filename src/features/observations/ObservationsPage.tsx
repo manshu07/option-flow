@@ -267,8 +267,8 @@ function verificationBody(report: ObservationFollowThrough | null, rawReport: un
       </dl>
       <ul className="obs-verification__touches">
         <li><b>SL</b> {touchText(report.touches.sl, report)}</li>
-        <li><b>TGT1</b> {touchText(report.touches.tgt1, report, levelPriceFor(report, 'tgt1') ?? (Number.isFinite(card?.tgt1) ? card!.tgt1 : null))}</li>
-        <li><b>TGT2</b> {touchText(report.touches.tgt2, report, levelPriceFor(report, 'tgt2') ?? (Number.isFinite(card?.tgt2) ? card!.tgt2 : null))}</li>
+        <li><b>TGT1</b> {touchText(report.touches.tgt1, report, levelPriceFor(report, 'tgt1') ?? (Number.isFinite(card?.tgt1) ? card!.tgt1 : undefined))}</li>
+        <li><b>TGT2</b> {touchText(report.touches.tgt2, report, levelPriceFor(report, 'tgt2') ?? (Number.isFinite(card?.tgt2) ? card!.tgt2 : undefined))}</li>
       </ul>
       {target && <p className="obs-verification__highest">Highest target observed: {target.toUpperCase()} (legacy journal status is unchanged).</p>}
       {report.sequence === 'sl-first' && (report.touches.tgt1 || report.touches.tgt2) && (
