@@ -794,8 +794,8 @@ export async function archiveSession(scanDir, providerId, date, options = {}) {
   }
   await verifyArchiveStreamHash(target, payloadHash);
   const archivedAt = typeof options.now === 'function' ? options.now() : Date.now();
-  say('archive streaming write verified:', date, `${stat.size} bytes`);
   const stat = await fsp.stat(target);
+  say('archive streaming write verified:', date, `${stat.size} bytes`);
   const metadata = {
     providerId,
     date,
