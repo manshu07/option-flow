@@ -779,6 +779,7 @@ export async function archiveSession(scanDir, providerId, date, options = {}) {
   }
 
   const minutesIndex = sourceIndexValue(await readJsonAsync(path.join(rawDay, INDEX_FILE), 'ARCHIVE_INDEX_INVALID', 'Replay minute index'));
+  report('archive streaming write started:', date, `(${minutesIndex.length} minutes)`);
   await fsp.mkdir(path.dirname(target), { recursive: true });
   const temporary = path.join(path.dirname(target), `.${date}.${process.pid}.${Date.now()}.tmp`);
   let payloadHash;
@@ -792,6 +793,7 @@ export async function archiveSession(scanDir, providerId, date, options = {}) {
   }
   await verifyArchiveStreamHash(target, payloadHash);
   const archivedAt = typeof options.now === 'function' ? options.now() : Date.now();
+  report('archive streaming write verified:', date, `${stat.size} bytes`);
   const stat = await fsp.stat(target);
   const metadata = {
     providerId,
