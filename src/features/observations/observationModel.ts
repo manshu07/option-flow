@@ -94,6 +94,8 @@ export interface ObservationCard {
   pcrAtEntry?: number | null;
   /** Level-sizing basis actually used at issue: backtest+decay / history+decay / atr / fixed / decay-too-heavy. */
   levelsBasis?: string;
+  /** IV-RANK chip payload (gamma-inverted ATM IV percentile vs ~10 sessions). */
+  ivRank?: { enough: boolean; iv?: number; rank?: number; n?: number; lo?: number | null; hi?: number | null; label?: string } | null;
   /** Near-chain PCR change over the preceding 15 minutes, in percent. */
   pcrShift?: number | null;
   /** Set on code-computed early cards: build-fast (OI ≥5%) or momentum (OI flat/negative). */
