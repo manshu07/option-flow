@@ -222,13 +222,30 @@ function captureTime(at: number | null): string {
   return stamped ? `${stamped.date} ${stamped.time} IST` : 'time unavailable';
 }
 
-function touchText(touch: ObservationTouch | null, report: ObservationFollowThrough): string {
-  if (!touch) return report.coverage === 'complete' ? 'Not observed' : 'Insufficient data';
-  if (touch.source === 'day-range') return `Touch observed · range interval (${captureTime(touch.after)}–${captureTime(touch.at)}]`;
-  return `Touch observed · capture ${captureTime(touch.at)}`;
+function touchText(touch: ObservationTouch | null, report: ObservationFollowThrough, levelPrice?: number): string {  if (touch) {
+    if (touch.source === 'day-range') return `Touch observed · range interval (${captureTime(touch.after)}–${captureTime(touch.at)}]`;
+    return `Touch observed · capture ${captureTime(touch.at)}`;
+  }
+  // No touch in the sampled path: distinguish "sampled max never reached the
+  // level" (a factual not-touched) from genuinely missing rows. Owner 2026-12-01:
+  // "TGT1 me kuch galat nahi dikh raha?" — 'Insufficient data' on a card whose
+  // sampled HIGH was far below the target was misleading.
+  const sampledHigh = Number.isFinite(report.range?.high) ? report.range.high : null;
+  if (Number.isFinite(levelPrice) && sampledHigh != null) {
+    return sampledHigh >= (levelPrice ?? 0)
+      ? 'Not observed in sampled minutes'
+      : `Not touched — sampled max ₹${sampledHigh} < level ₹${levelPrice}`;
+  }
+  return report.coverage === 'complete' ? 'Not observed' : 'Not observed in sampled minutes (coverage partial)';
 }
 
-function verificationBody(report: ObservationFollowThrough | null, rawReport: unknown) {
+function levelPriceFor(report: ObservationFollowThrough, level: 'tgt1' | 'tgt2'): number | null {
+  const levels = (report as unknown as { levels?: Record<string, number | null> }).levels;
+  const v = levels?.[level];
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+function verificationBody(report: ObservationFollowThrough | null, rawReport: unknown, card?: ObservationCard) {
   if (!rawReport) return <p className="obs-verification__fallback">Post-call evidence unavailable; no sampled verification is attached.</p>;
   if (!report) return <p className="obs-verification__fallback">Post-call evidence unavailable; the saved report is invalid.</p>;
 
@@ -250,8 +267,8 @@ function verificationBody(report: ObservationFollowThrough | null, rawReport: un
       </dl>
       <ul className="obs-verification__touches">
         <li><b>SL</b> {touchText(report.touches.sl, report)}</li>
-        <li><b>TGT1</b> {touchText(report.touches.tgt1, report)}</li>
-        <li><b>TGT2</b> {touchText(report.touches.tgt2, report)}</li>
+        <li><b>TGT1</b> {touchText(report.touches.tgt1, report, levelPriceFor(report, 'tgt1') ?? (Number.isFinite(card?.tgt1) ? card!.tgt1 : null))}</li>
+        <li><b>TGT2</b> {touchText(report.touches.tgt2, report, levelPriceFor(report, 'tgt2') ?? (Number.isFinite(card?.tgt2) ? card!.tgt2 : null))}</li>
       </ul>
       {target && <p className="obs-verification__highest">Highest target observed: {target.toUpperCase()} (legacy journal status is unchanged).</p>}
       {report.sequence === 'sl-first' && (report.touches.tgt1 || report.touches.tgt2) && (
@@ -265,7 +282,7 @@ function verificationBody(report: ObservationFollowThrough | null, rawReport: un
 function OutcomeVerification({ card, table = false }: { card: ObservationCard; table?: boolean }) {
   const rawReport = card.outcome?.followThrough;
   const report = normalizeFollowThrough(rawReport);
-  const content = verificationBody(report, rawReport);
+  const content = verificationBody(report, rawReport, card);
   const noiseStopNote = formatNoiseStopNote(card.outcome);
   if (table) {
     return (
