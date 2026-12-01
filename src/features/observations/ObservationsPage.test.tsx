@@ -143,16 +143,16 @@ describe('ObservationsPage cards and table', () => {
     expect(screen.getByText('Post-call verification').parentElement).toHaveTextContent('Recorded journal status: SL');
   });
 
-  it('labels partial and missing coverage as insufficient rather than a no-hit result', async () => {
+  it('labels no-touch levels as not-observed-in-sampled-minutes when coverage is partial/missing', async () => {
     responseCards = [{ ...card, outcome: { status: 'open', followThrough: evidence({ coverage: 'partial', missingMinutes: 3, sampleCount: 352 }) } }];
     render(<MemoryRouter><ObservationsPage /></MemoryRouter>);
-    expect(await screen.findAllByText('Insufficient data')).toHaveLength(3);
+    expect(await screen.findAllByText('Not observed in sampled minutes (coverage partial)')).toHaveLength(3);
     expect(screen.getByText(/Coverage is partial; 3 minute samples are missing/)).toBeInTheDocument();
 
     cleanup();
     responseCards = [{ ...card, outcome: { status: 'ambiguous', followThrough: evidence({ coverage: 'missing', missingMinutes: 355, sampleCount: 0, firstAt: null, lastAt: null }) } }];
     render(<MemoryRouter><ObservationsPage /></MemoryRouter>);
-    expect(await screen.findAllByText('Insufficient data')).toHaveLength(3);
+    expect(await screen.findAllByText('Not observed in sampled minutes (coverage partial)')).toHaveLength(3);
     expect(screen.getByText(/Coverage is missing; 355 minute samples are missing/)).toBeInTheDocument();
   });
 
