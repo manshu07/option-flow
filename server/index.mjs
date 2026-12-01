@@ -1227,6 +1227,14 @@ const capture = createCapture({
 async function futuresWarmPass() {
   try {
     const at = now();
+    // IN-SESSION SKIP (owner 2026-12-01 "roz ka lafda"): a mid-session boot used
+    // to crawl all 236 symbols through /charts — a guaranteed 429 storm that
+    // starved every build pass and index-spot quote for 45 minutes. In-session
+    // the cache fills from live WS ticks + the disk fast path anyway.
+    if (provider.id === 'dhan' && (isMarketSessionTime(at, 'NSE') || isMarketSessionTime(at, 'MCX'))) {
+      log('futures warm pass skipped (in-session — cache fills from live ticks)');
+      return;
+    }
     const nseSession = getLatestTradingSessionDate(new Date(at));
     const mcxSession = sessionFor('MCX', at).dateKey;
     let warmed = 0;
