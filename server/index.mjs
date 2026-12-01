@@ -242,9 +242,22 @@ function computeOrb(at, file) {
 // Shared so BOTH the live build loop and the post-close fast path can run it — the fast
 // path returns before the in-build block, which is why tonight's backfill never fired.
 function startHistoryRefreshChain(at) {
-  if (historyState.running || !historyRefreshDue(at, historyState.lastRun)) return false;
-  historyState.running = true;
-  historyState.lastRun = istParts(at).date;
+  // Persist the day marker BEFORE running: the refresh chain's today-backfill
+  // is an in-process REST crawl that OOM-crashed the server at every boot
+  // (2026-12-01 evening loop — the in-memory lastRun was forgotten at each
+  // restart, so every boot re-crawled all symbols and died again). A claimed
+  // but failed day is accepted; the next evening's window retries it.
+  try {
+    const marker = path.join(DATA_DIR, 'history-refresh-state.json');
+    if (!historyState.lastRun) {
+      try { historyState.lastRun = JSON.parse(fs.readFileSync(marker, 'utf8')).lastRun; } catch { historyState.lastRun = null; }
+    }
+    if (historyState.running || !historyRefreshDue(at, historyState.lastRun)) return false;
+    historyState.running = true;
+    historyState.lastRun = istParts(at).date;
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(marker, JSON.stringify({ lastRun: historyState.lastRun, claimedAt: new Date().toISOString() }));
+  } catch { /* marker is best-effort; the in-memory gate still applies */ }
   log('history refresh starting (bhavcopy -> capture -> futures stats -> today-backfill)');
   void runHistoryRefresh({
     root: ROOT,
