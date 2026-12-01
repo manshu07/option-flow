@@ -498,7 +498,13 @@ export const Card = memo(function Card({ card, spots, futuresTicks, optionTicks 
         <h3 className="obs-card__symbol">{card.symbol}</h3>
         <span className={`obs-card__contract ${up ? 'is-up' : 'is-down'}`}>{card.strike}{card.side}{expiry ? ` · ${expiry}` : ''}</span>
         <span className={`obs-card__bias ${up ? 'is-up' : 'is-down'}`}>{up ? 'bullish' : 'bearish'} · {card.reEntry ? 'RE-ENTRY' : card.early ? `EARLY (${card.early})` : Number.isFinite(card.quality) ? `quality ${(card.quality * 100).toFixed(0)}%` : 'quality unavailable'}</span>
-        {card.ivRank?.enough && Number.isFinite(card.ivRank.rank) && <span className={`obs-card__iv obs-card__iv--${card.ivRank.rank! >= 75 ? 'high' : card.ivRank.rank! <= 30 ? 'low' : 'mid'}`} title={`ATM IV ${((card.ivRank.iv ?? 0) * 100).toFixed(1)}% · ${card.ivRank.n ?? 0}-session history`}>IV {card.ivRank.rank}% · {card.ivRank.rank >= 75 ? 'mehenga, wait' : card.ivRank.rank <= 30 ? 'sasta' : 'mid'}</span>}
+        {(() => {
+          const ivr = card.ivRank;
+          if (!ivr?.enough || !Number.isFinite(ivr.rank)) return null;
+          const band = ivr.rank >= 75 ? 'high' : ivr.rank <= 30 ? 'low' : 'mid';
+          const verdict = ivr.rank >= 75 ? 'mehenga, wait' : ivr.rank <= 30 ? 'sasta' : 'mid';
+          return <span className={`obs-card__iv obs-card__iv--${band}`} title={`ATM IV ${((ivr.iv ?? 0) * 100).toFixed(1)}% · ${ivr.n ?? 0}-session history`}>IV {ivr.rank}% · {verdict}</span>;
+        })()}
         <span className={`obs-card__cte obs-card__cte--${card.cte?.grade?.toLowerCase() ?? 'warming'}`} title={formatCteAction(card)}>{formatCteTrail(card)} — {formatCteAction(card)}</span>
         <time className="obs-card__time" dateTime={Number.isFinite(card.at) ? new Date(card.at).toISOString() : undefined}>
           {stamped ? `${stamped.date} · ${stamped.time} IST · ${ageLabel(card.at, Date.now())}` : 'Timestamp unavailable'}
