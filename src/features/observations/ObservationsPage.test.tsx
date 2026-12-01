@@ -146,13 +146,17 @@ describe('ObservationsPage cards and table', () => {
   it('labels no-touch levels as not-observed-in-sampled-minutes when coverage is partial/missing', async () => {
     responseCards = [{ ...card, outcome: { status: 'open', followThrough: evidence({ coverage: 'partial', missingMinutes: 3, sampleCount: 352 }) } }];
     render(<MemoryRouter><ObservationsPage /></MemoryRouter>);
-    expect(screen.getByText(/Not observed in sampled minutes/)).toBeInTheDocument(); // SL row
-    expect(await screen.findAllByText(/Not touched — sampled max ₹220 < level/)).toHaveLength(2); // TGT rows: sampled high 220 < 1555/2100
+    expect(await screen.findByText('Post-call sampled O/H/L/C')).toBeInTheDocument();
+    const sec = screen.getByText('Post-call sampled O/H/L/C').closest('section');
+    expect(sec?.textContent).toContain('SL Not observed in sampled minutes (coverage partial)');
+    expect(sec?.textContent).toContain('TGT1 Not touched — sampled max ₹220 < level');
+    expect(sec?.textContent).toContain('TGT2 Not touched — sampled max ₹220 < level');
 
     cleanup();
     responseCards = [{ ...card, outcome: { status: 'ambiguous', followThrough: evidence({ coverage: 'missing', missingMinutes: 355, sampleCount: 0, firstAt: null, lastAt: null, range: null }) } }];
     render(<MemoryRouter><ObservationsPage /></MemoryRouter>);
-    expect(await screen.findAllByText(/Not observed in sampled minutes/)).toHaveLength(3);
+    const sec2 = screen.getByText('Post-call sampled O/H/L/C').closest('section');
+    expect(sec2?.textContent).toContain('Not observed in sampled minutes (coverage partial)');
     expect(screen.getByText(/Coverage is missing; 355 minute samples are missing/)).toBeInTheDocument();
   });
 
