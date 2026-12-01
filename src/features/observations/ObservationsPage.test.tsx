@@ -153,7 +153,7 @@ describe('ObservationsPage cards and table', () => {
     expect(sec?.textContent).toContain('TGT2 Not touched — sampled max ₹220 < level');
 
     cleanup();
-    responseCards = [{ ...card, outcome: { status: 'ambiguous', followThrough: evidence({ coverage: 'missing', missingMinutes: 355, sampleCount: 0, firstAt: null, lastAt: null, range: null }) } }];
+    responseCards = [{ ...card, outcome: { status: 'ambiguous', followThrough: evidence({ coverage: 'missing', missingMinutes: 355, sampleCount: 0, firstAt: null, lastAt: null }) } }];
     render(<MemoryRouter><ObservationsPage /></MemoryRouter>);
     const sec2 = screen.getByText('Post-call sampled O/H/L/C').closest('section');
     expect(sec2?.textContent).toContain('Not observed in sampled minutes (coverage missing)');
