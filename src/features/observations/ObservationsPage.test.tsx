@@ -45,6 +45,7 @@ type TestCard = Omit<typeof card, 'gamma' | 'pcrAtEntry' | 'pcrShift'> & {
   outcome?: { status?: 'tgt1' | 'sl' | 'open' | 'ambiguous'; followThrough?: ObservationFollowThrough | null };
 };
 let responseCards: TestCard[];
+  const fetchLog: string[] = [];
 
 const evidence = (overrides: Partial<ObservationFollowThrough> = {}): ObservationFollowThrough => ({
   version: 1,
@@ -78,7 +79,8 @@ beforeEach(() => {
   vi.stubGlobal('EventSource', MockEventSource);
   vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
     const url = String(input);
-    if (url === '/api/observations') return Promise.resolve(jsonResponse({ cards: responseCards }));
+    fetchLog.push(url);
+    if (url.startsWith('/api/observations')) return Promise.resolve(jsonResponse({ cards: responseCards }));
     if (url === '/api/market') return Promise.resolve(jsonResponse({
       t: Date.parse('2026-11-16T04:15:00Z'),
       series: [{ s: 'NIFTY', sp: 1003.2999877929688, pc: 1_000 }],
@@ -155,13 +157,11 @@ describe('ObservationsPage cards and table', () => {
 
     cleanup();
     responseCards = [{ ...card, outcome: { status: 'ambiguous', followThrough: evidence({ coverage: 'missing', missingMinutes: 355, sampleCount: 0, firstAt: null, lastAt: null }) } }];
-    const norm = normalizeFollowThrough(responseCards[0].outcome?.followThrough);
-    console.log('NORM:', norm ? norm.coverage : 'NULL');
     render(<MemoryRouter><ObservationsPage /></MemoryRouter>);
     const inv = screen.queryByText(/saved report is invalid/);
     console.log('INV:', inv ? 'invalid-fallback rendered' : 'not-rendered');
-    const secAll = screen.queryAllByText('Post-call sampled O/H/L/C');
-    console.log('SECTIONS:', secAll.length, '| last:', secAll.at(-1)?.closest('section')?.textContent?.slice(0, 260));
+    await new Promise(r => setTimeout(r, 800));
+    console.log('FETCHLOG:', JSON.stringify(fetchLog));
     expect(screen.getByText(/Coverage is missing; 355 minute samples are missing/)).toBeInTheDocument();
     expect(screen.getAllByText(/coverage missing/).length).toBeGreaterThan(0);
   });
