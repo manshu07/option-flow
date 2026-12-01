@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Card, ObservationsPage } from './ObservationsPage';
 import type { ObservationFollowThrough } from './observationModel';
+import { normalizeFollowThrough } from './observationModel';
 
 const card = {
   id: 'obs-nifty-25150',
@@ -154,7 +155,13 @@ describe('ObservationsPage cards and table', () => {
 
     cleanup();
     responseCards = [{ ...card, outcome: { status: 'ambiguous', followThrough: evidence({ coverage: 'missing', missingMinutes: 355, sampleCount: 0, firstAt: null, lastAt: null }) } }];
+    const norm = normalizeFollowThrough(responseCards[0].outcome?.followThrough);
+    console.log('NORM:', norm ? norm.coverage : 'NULL');
     render(<MemoryRouter><ObservationsPage /></MemoryRouter>);
+    const inv = screen.queryByText(/saved report is invalid/);
+    console.log('INV:', inv ? 'invalid-fallback rendered' : 'not-rendered');
+    const secAll = screen.queryAllByText('Post-call sampled O/H/L/C');
+    console.log('SECTIONS:', secAll.length, '| last:', secAll.at(-1)?.closest('section')?.textContent?.slice(0, 260));
     expect(screen.getByText(/Coverage is missing; 355 minute samples are missing/)).toBeInTheDocument();
     expect(screen.getAllByText(/coverage missing/).length).toBeGreaterThan(0);
   });

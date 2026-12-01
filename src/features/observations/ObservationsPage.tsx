@@ -500,10 +500,11 @@ export const Card = memo(function Card({ card, spots, futuresTicks, optionTicks 
         <span className={`obs-card__bias ${up ? 'is-up' : 'is-down'}`}>{up ? 'bullish' : 'bearish'} · {card.reEntry ? 'RE-ENTRY' : card.early ? `EARLY (${card.early})` : Number.isFinite(card.quality) ? `quality ${(card.quality * 100).toFixed(0)}%` : 'quality unavailable'}</span>
         {(() => {
           const ivr = card.ivRank;
-          if (!ivr?.enough || !Number.isFinite(ivr.rank)) return null;
-          const band = ivr.rank >= 75 ? 'high' : ivr.rank <= 30 ? 'low' : 'mid';
-          const verdict = ivr.rank >= 75 ? 'mehenga, wait' : ivr.rank <= 30 ? 'sasta' : 'mid';
-          return <span className={`obs-card__iv obs-card__iv--${band}`} title={`ATM IV ${((ivr.iv ?? 0) * 100).toFixed(1)}% · ${ivr.n ?? 0}-session history`}>IV {ivr.rank}% · {verdict}</span>;
+          if (!ivr || !ivr.enough || typeof ivr.rank !== 'number') return null;
+          const rank = ivr.rank;
+          const band = rank >= 75 ? 'high' : rank <= 30 ? 'low' : 'mid';
+          const verdict = rank >= 75 ? 'mehenga, wait' : rank <= 30 ? 'sasta' : 'mid';
+          return <span className={`obs-card__iv obs-card__iv--${band}`} title={`ATM IV ${((ivr.iv ?? 0) * 100).toFixed(1)}% · ${ivr.n ?? 0}-session history`}>IV {rank}% · {verdict}</span>;
         })()}
         <span className={`obs-card__cte obs-card__cte--${card.cte?.grade?.toLowerCase() ?? 'warming'}`} title={formatCteAction(card)}>{formatCteTrail(card)} — {formatCteAction(card)}</span>
         <time className="obs-card__time" dateTime={Number.isFinite(card.at) ? new Date(card.at).toISOString() : undefined}>
