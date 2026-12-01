@@ -662,7 +662,12 @@ function writeStreamingArchive({ scanDir, date, providerId, minutesIndex, target
     const futuresCoverage = {};
     const futuresSymbols = [];
     pipeline(gzipStream, out).then(() => resolve({ payloadHash: `sha256:${payloadHash.digest('hex')}`, futuresCoverage, futuresSymbols })).catch(reject);
-    const write = chunk => new Promise((done, error) => { payloadHash.update(chunk); gzipStream.write(chunk, 'utf8', error); done(); });
+    // Await the write callback: without it a slow gzip queue buffers the whole
+    // day in memory (the exact OOM this writer exists to prevent).
+    const write = chunk => new Promise((done, error) => {
+      payloadHash.update(chunk);
+      gzipStream.write(chunk, 'utf8', writeError => writeError ? error(writeError) : done());
+    });
     (async () => {
       await write(`{"schemaVersion":1,"providerId":${JSON.stringify(providerId)},"date":${JSON.stringify(date)},"minutesIndex":${JSON.stringify(minutesIndex)},"minutes":{`);
       let first = true;
