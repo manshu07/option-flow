@@ -60,7 +60,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMarketSessionTime, isTradingDay, marketParts, sessionFor } from '../../src/lib/marketSession.ts';
 import { createFullOptionChainSnapshot, normalizeDhanOptionChain } from '../optionChainSnapshots.mjs';
-import { feedReinitDue } from '../feedRecovery.mjs';
+import { feedReinitDue, feedArmingWindow } from '../feedRecovery.mjs';
 import { readFutures } from '../replayStorage.mjs';
 import { seedPlan } from '../prevDaySeed.mjs';
 import { tokenExpiryAt } from '../tokenWatch.mjs';
@@ -1675,7 +1675,7 @@ export function createDhanProvider(universe) {
         // recover a state where all sockets are gone/stuck — HTTP stays 200
         // while the board goes stale; this is the self-heal for that. Cooldown
         // 120s so a refusing endpoint is never hammered with re-init storms.
-        const reinit = feedReinitDue(now, { inSession: isMarketSessionTime(now), healthy: feedHealthy(), downSince: feedDownSince, lastReinitAt: lastFeedReinitAt, inFlight: feedReinitInFlight });
+        const reinit = feedReinitDue(now, { inSession: isMarketSessionTime(now) || feedArmingWindow(now), healthy: feedHealthy(), downSince: feedDownSince, lastReinitAt: lastFeedReinitAt, inFlight: feedReinitInFlight });
         feedDownSince = reinit.downSince;
         if (reinit.due) {
           lastFeedReinitAt = now;

@@ -36,4 +36,16 @@ describe('feedReinitDue', () => {
     const downSince = NOW - (FEED_DOWN_REINIT_MS + 1_000);
     expect(feedReinitDue(NOW, { ...base, downSince, inFlight: true }).due).toBe(false);
   });
+});describe('feedArmingWindow', () => {
+  const istMs = (h, m) => Date.parse(`2026-12-01T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00+05:30`);
+  it('arms 08:15-09:15 IST (pre-open self-heal before the open)', () => {
+    const { feedArmingWindow } = await_import();
+    expect(feedArmingWindow(istMs(8, 14))).toBe(false);
+    expect(feedArmingWindow(istMs(8, 30))).toBe(true);
+    expect(feedArmingWindow(istMs(9, 14))).toBe(true);
+    expect(feedArmingWindow(istMs(9, 16))).toBe(false);
+    expect(feedArmingWindow(istMs(14, 0))).toBe(false);
+  });
+  function await_import() { return { feedArmingWindow: mod.feedArmingWindow }; }
 });
+import * as mod from './feedRecovery.mjs';
