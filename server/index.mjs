@@ -123,11 +123,21 @@ const state = { ready: false, building: false, latestJson: null, latest: null, l
 // lands, serve the newest stored snapshot — even a previous session's — with a
 // warmingUp flag; the client's behind-chip already labels it.
 try {
-  const hydrateJson = JSON.parse(fs.readFileSync(path.join(SCAN_DIR, 'latest.json'), 'utf8'));
-  if (Array.isArray(hydrateJson.series) && hydrateJson.series.length && hydrateJson.date) {
+  // Hydration picks the RICHER of latest.json / latest-prev.json (owner
+  // 2026-12-01: a partial mid-open build once left an 8-series latest.json and
+  // a later boot hydrated that junk over the good 231-series snapshot).
+  const readSnap = name => {
+    try {
+      const j = JSON.parse(fs.readFileSync(path.join(SCAN_DIR, name), 'utf8'));
+      return Array.isArray(j.series) && j.series.length && j.date ? j : null;
+    } catch { return null; }
+  };
+  const candidates = [readSnap('latest.json'), readSnap('latest-prev.json')].filter(Boolean);
+  const hydrateJson = candidates.sort((a, b) => b.series.length - a.series.length)[0];
+  if (hydrateJson) {
     const ageDays = (Date.now() - Date.parse(`${hydrateJson.date}T15:40:00+05:30`)) / 86_400_000;
     if (ageDays <= 4) {
-      state.latestJson = hydrateJson;
+      state.latestJson = JSON.stringify(hydrateJson);
       state.latest = { at: hydrateJson.t, count: hydrateJson.series.length };
       state.warmingUp = true;
       log(`boot hydrated market snapshot from ${hydrateJson.date} (${hydrateJson.series.length} series) — first live build will replace it`);
@@ -678,6 +688,12 @@ async function build() {
     if (nseOpen) void updateLiveOutcomes(session, at)?.catch?.(error => log('live outcome pass failed:', String(error?.message || error)));
     state.latestJson = JSON.stringify(file);
     fs.mkdirSync(SCAN_DIR, { recursive: true });
+    // Rotate before overwriting (owner 2026-12-01: a partial 8-series build once
+    // overwrote the good 231-series snapshot and a later boot hydrated the junk).
+    try {
+      const prev = path.join(SCAN_DIR, 'latest.json');
+      if (fs.existsSync(prev)) fs.copyFileSync(prev, path.join(SCAN_DIR, 'latest-prev.json'));
+    } catch { /* rotation is best-effort */ }
     fs.writeFileSync(path.join(SCAN_DIR, 'latest.json'), state.latestJson);
     if (!mcxOpen) queueClosedSessionArchives(session, at);
     state.lastBuild = { at, ms: Date.now() - started, series: capturedSeries.length, failed: failed.length, failedSymbols: failed.slice(0, 20), firstError };
