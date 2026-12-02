@@ -1627,7 +1627,7 @@ async function handle(req, res) {
   }
 
   if (p === '/api/pulse') {
-    const body = buildPulse({ scanDir: DATA_DIR, date: dayKeyFor(Date.now()), underlying: 'NIFTY' });
+    const body = buildPulse({ scanDir: path.join(DATA_DIR, 'dhan'), date: dayKeyFor(Date.now()), underlying: 'NIFTY' });
     return send(res, body ? 200 : 503, body ?? { error: 'Pulse: no captured chain for today yet.' });
   }
 
