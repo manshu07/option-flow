@@ -35,6 +35,7 @@
  * never sent to the browser.
  */
 import crypto from 'node:crypto';
+import { buildPulse } from './pulse.mjs';
 
 // TEMP OOM diagnostic (2026-12-02 evening crash-loop, 4GB BuildJsonArray):
 // log the size + call site of any giant JSON.parse BEFORE it can OOM the
@@ -1624,6 +1625,12 @@ async function handle(req, res) {
   if (p === '/api/health') {
     return send(res, 200, healthPayload(provider, state, capture, now()));
   }
+
+  if (p === '/api/pulse') {
+    const body = buildPulse({ scanDir: DATA_DIR, date: dayKeyFor(clock), underlying: 'NIFTY' });
+    return send(res, body ? 200 : 503, body ?? { error: 'Pulse: no captured chain for today yet.' });
+  }
+
 
   if (p === '/api/status') {
     return send(res, 200, withCaptureStatus({
