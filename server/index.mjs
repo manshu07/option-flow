@@ -35,6 +35,20 @@
  * never sent to the browser.
  */
 import crypto from 'node:crypto';
+
+// TEMP OOM diagnostic (2026-12-02 evening crash-loop, 4GB BuildJsonArray):
+// log the size + call site of any giant JSON.parse BEFORE it can OOM the
+// heap. Remove once the parse site is fixed.
+const origJsonParse = JSON.parse;
+JSON.parse = function giantParseGuard(text, reviver) {
+  if (typeof text === 'string' && text.length > 20_000_000) {
+    const mb = (text.length / 1e6).toFixed(0);
+    const stack = (new Error().stack ?? '').split('
+').slice(1, 7).join(' | ');
+    console.error(`GIANT JSON.parse ~${mb}MB at: ${stack}`);
+  }
+  return origJsonParse.call(JSON, text, reviver);
+};
 import http from 'node:http';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
