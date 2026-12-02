@@ -892,7 +892,10 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
     if (!(cteTgt1 > entry * 1.02)) return { ...card, levelsBasis: 'decay-too-heavy', needs: null };
     return {
       ...card,
-      sl: priced(slMove),
+      // Long-option premium maths (direction-independent): adverse = premium
+      // DOWN, favourable = premium UP — for CE and PE alike. The old
+      // pe-conditional signs inverted every PE stop/target.
+      sl: priced(-slMove),
       tgt1: cteTgt1,
       tgt2: priced(t2Move),
       levelsBasis: 'cte-atr',
