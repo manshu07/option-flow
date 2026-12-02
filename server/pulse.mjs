@@ -97,17 +97,22 @@ export function buildPulse({ scanDir, date, underlying = 'NIFTY' }) {
   const callOiChange = ce.reduce((sum, c) => sum + (c.oiChangePct ?? 0), 0) / Math.max(1, ce.length);
   const putOiChange = pe.reduce((sum, p) => sum + (p.oiChangePct ?? 0), 0) / Math.max(1, pe.length);
 
-  // Bucket aggregates (changePct averages): ATM ±1 strike, OTM next ±3 beyond ATM, Deep = rest.
+  // Bucket aggregates by MONEYNESS (reference dashboard style): CE ITM =
+  // strike below spot, PE ITM = strike above spot. deep = 3+ steps ITM-side,
+  // otm = OTM side, atm = within one step of spot.
   const bucketAvg = list => list.length ? +(list.reduce((sum, c) => sum + c.changePct, 0) / list.length).toFixed(1) : null;
-  const atmIndex = strikesSet.indexOf(atmStrike);
-  const bucketOf = (strike) => {
-    const idx = strikesSet.indexOf(strike);
-    const dist = Math.abs(idx - atmIndex);
-    return dist === 0 ? 'atm' : dist <= 3 ? 'otm' : 'deep';
+  const steps = strikesSet.length > 1
+    ? Math.max(1, strikesSet.reduce((sum, k, i) => i ? sum + (strikesSet[i] - strikesSet[i - 1]) : 0, 0) / (strikesSet.length - 1))
+    : (spot ?? 100) * 0.005;
+  const bucketOf = (strike, side) => {
+    const diff = strike - (spot ?? strike);
+    if (Math.abs(diff) <= steps) return 'atm';
+    if (side === 'CE') return diff < -3 * steps ? 'deep' : 'otm';
+    return diff > 3 * steps ? 'deep' : 'otm';
   };
   const buckets = {};
   for (const sideName of ['CE', 'PE']) {
-    for (const b of ['deep', 'atm', 'otm']) buckets[`${sideName}-${b}`] = bucketAvg(contracts.filter(c => c.side === sideName && bucketOf(c.strike) === b));
+    for (const b of ['deep', 'atm', 'otm']) buckets[`${sideName}-${b}`] = bucketAvg(contracts.filter(c => c.side === sideName && bucketOf(c.strike, c.side) === b));
   }
 
   // Bias score (owner dashboard style): PCR lean + bucket skew, −2..+2.
