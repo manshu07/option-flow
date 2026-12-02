@@ -65,7 +65,7 @@ function buildPulseFlow(data: PulseData): MarketFlow {
       options: { putOi: c.side === 'PE' ? c.oi : 0, callOi: c.side === 'CE' ? c.oi : 0, putOiAdded: null, callOiAdded: null, pcr: null },
       support: null, support2: null, resistance: null, resistance2: null, zone: null,
       profile: [], zoneNote: 'Pulse — premium path per contract', checks,
-      strength: null, rank: null, candles,
+      strength: 0, rank: null, candles,
     });
   }
 
