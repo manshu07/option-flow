@@ -6,7 +6,7 @@ import { observationSubscriberCaption } from './observationCardSvg.mjs';
 import { askTypeSafe, typesafeConfigured } from './typesafe.mjs';
 import { BROADCAST_FOOTER, inFireWindow, marketMovers } from './alerts.mjs';
 import { gammaProfile, gammaRiskFreeRate, parseGammaSymbols } from '../src/features/market-flow/gammaModel.ts';
-import { atrSummary } from '../src/features/market-flow/atrModel.ts';
+import { aggregateBars, atrSummary } from '../src/features/market-flow/atrModel.ts';
 import { openingRange, sessionVwap } from './orbModel.mjs';
 import { greeks, optionIv, premiumAtLevel, spotForPremium, levelFor, yearsToExpiry } from './optionMath.mjs';
 import { loadMoveStats, moveFor, reachRate } from './moveStats.mjs';
@@ -587,8 +587,39 @@ function futuresAtr(snapshot, symbol, sessionDate, now) {
   if (!month) return null;
   const candles = month.candles.filter(candle => candle && Number.isFinite(candle.at) && candle.at + MINUTE <= now);
   const summary = atrSummary(candles, { period: 14, barMinutes: 15 });
-  if (!summary || !Number.isFinite(summary.atr) || !['compressed', 'normal', 'expanded'].includes(summary.state)) return null;
-  return { value: summary.atr, barMinutes: 15, state: summary.state };
+  if (summary && Number.isFinite(summary.atr) && ['compressed', 'normal', 'expanded'].includes(summary.state)) {
+    return { value: summary.atr, barMinutes: 15, state: summary.state };
+  }
+  // Warm-up (owner 2026-12-02): before 14 bars exist the ATR summary is null
+  // and cards fell to the banned fixed 45/55/90 fallback. Average whatever
+  // true ranges exist (≥4 bars) and label the state honestly as warming.
+  const bars = aggregateBars(candles, 15);
+  if (bars.length >= 4) {
+    let previousClose = null;
+    let lastBarRange = null;
+    const trueRanges = [];
+    for (const bar of bars) {
+      const full = Number.isFinite(bar.high) && Number.isFinite(bar.low) && bar.high >= bar.low;
+      let range = null;
+      let trueRange = null;
+      if (full) {
+        range = bar.high - bar.low;
+        trueRange = previousClose == null ? range : Math.max(range, Math.abs(bar.high - previousClose), Math.abs(bar.low - previousClose));
+        lastBarRange = range;
+      } else if (previousClose != null) {
+        range = Math.abs(bar.close - previousClose);
+        trueRange = range;
+        lastBarRange = range;
+      }
+      if (trueRange != null && Number.isFinite(trueRange)) trueRanges.push(trueRange);
+      previousClose = Number.isFinite(bar.close) ? bar.close : null;
+    }
+    if (trueRanges.length) {
+      const atr = trueRanges.reduce((sum, value) => sum + value, 0) / trueRanges.length;
+      if (Number.isFinite(atr) && atr > 0) return { value: atr, barMinutes: 15, state: 'warming' };
+    }
+  }
+  return null;
 }
 
 /**

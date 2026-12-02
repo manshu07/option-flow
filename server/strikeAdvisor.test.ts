@@ -973,7 +973,11 @@ describe('runAdvisor gates', () => {
       });
 
       expect(result.written).toBe(1);
-      expect(sentCard.atr).toBeNull();
+      // Owner 2026-12-02: five bars now yield a WARMING ATR instead of the
+      // banned fixed 45/55/90 fallback — the caption keeps the ATR line out
+      // (state warming) but the levels carry the measured ATR.
+      expect(sentCard.atr).toMatchObject({ state: 'warming', barMinutes: 15 });
+      expect(sentCard.levelsBasis).toBe('cte-atr');
       expect(observationCaption(sentCard)).not.toContain('Futures ATR');
     } finally {
       rmSync(dir, { recursive: true, force: true });
