@@ -112,7 +112,7 @@ function buildPulseFlow(data: PulseData): MarketFlow {
 // instead of the 'Reading NIFTY chain…' placeholder while the fetch runs.
 let lastGood: PulseData | null = null;
 
-export default function PulsePage({ tabs }: { tabs?: ReactNode }) {
+export default function PulsePage({ tabs, onOpenBoard }: { tabs?: ReactNode; onOpenBoard?: () => void }) {
   const [data, setData] = useState<PulseData | null>(lastGood);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {

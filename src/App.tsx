@@ -50,7 +50,7 @@ export default function App() {
   return (
     <div className="app-flow-shell">
       <div className="app-flow-panel" role="tabpanel" aria-label={label} tabIndex={0}>
-        {page === 'order-flow' ? <MarketFlowPage universe={universe} tabs={tabs} /> : page === 'strike-flow' ? <StrikeFlowPage universe={universe} tabs={tabs} /> : page === 'pulse' ? <PulsePage tabs={tabs} /> : <ObservationsPage tabs={tabs} />}
+        {page === 'order-flow' ? <MarketFlowPage universe={universe} tabs={tabs} /> : page === 'strike-flow' ? <StrikeFlowPage universe={universe} tabs={tabs} /> : page === 'pulse' ? <PulsePage tabs={tabs} onOpenBoard={() => setPage('strike-flow')} /> : <ObservationsPage tabs={tabs} />}
       </div>
     </div>
   );
