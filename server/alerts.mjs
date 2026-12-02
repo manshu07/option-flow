@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import fs, { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { dirname, join } from 'node:path';
 import { sendTelegram } from './telegram.mjs';
 import { gammaProfile, gammaRiskFreeRate, parseGammaSymbols } from '../src/features/market-flow/gammaModel.ts';
@@ -541,10 +542,14 @@ export function nextDayPlanMessage(market, dailyEvents, { max = 5, date = null }
   const firedSymbols = [...new Set([...(dailyEvents instanceof Map ? dailyEvents.values() : [])]
     .map(event => event?.rule?.type === 'buildup' ? event.rule?.symbol : null)
     .filter(symbol => typeof symbol === 'string'))];
-  const ranked = firedSymbols.length
-    ? movers.filter(mover => firedSymbols.includes(mover.symbol)).map(mover => ({ mover, rank: Math.abs(Number(mover.oiPct ?? 0)) }))
-    : movers.slice(0, 3).map(mover => ({ mover, rank: Math.abs(Number(mover.oiPct ?? 0)) }));
-  ranked.sort((left, right) => right.rank - left.rank);
+  // Fired (alerted) names lead the list, but the list is ALWAYS padded to the
+  // full depth — a day with a single buildup alert still owes the owner a
+  // 5-name plan, not a one-line fragment (2026-12-01 sent exactly one stock).
+  const firedRanked = movers.filter(mover => firedSymbols.includes(mover.symbol))
+    .map(mover => ({ mover, rank: Math.abs(Number(mover.oiPct ?? 0)) }) );
+  const restRanked = movers.filter(mover => !firedSymbols.includes(mover.symbol))
+    .map(mover => ({ mover, rank: Math.abs(Number(mover.oiPct ?? 0)) }));
+  const ranked = [...firedRanked, ...restRanked].sort((left, right) => right.rank - left.rank);
 
   const seriesFor = symbol => (Array.isArray(market?.series) ? market.series : []).find(item => item?.s === symbol) ?? null;
   const lines = [];
@@ -591,6 +596,34 @@ export function createAlertDigestState() {
   return { dayKey: null, pending: new Map(), dailyEvents: new Map(), wallBaselines: new Map(), gammaUnwindBaselines: new Map(), gammaUnwindFired: new Set(), personalAlertStates: new Map(), sentSlots: new Set(), lastDigestAt: 0 };
 }
 
+// Digest send-slots persist across restarts (owner 2026-12-02: the evening
+// crash-loop re-sent the 15:45 plan 22x to the owner chat — sentSlots was
+// memory-only, so every boot re-fired the past window).
+// Disabled under vitest: tests construct many fresh states for the same day.
+const DIGEST_STATE_FILE = process.env.VITEST ? null
+  : path.join(process.env.MF_DATA_DIR || path.resolve('server/data'), 'telegram-digest-state.json');
+function persistDigestState(state) {
+  if (!DIGEST_STATE_FILE) return;
+  try {
+    fs.mkdirSync(path.dirname(DIGEST_STATE_FILE), { recursive: true });
+    fs.writeFileSync(DIGEST_STATE_FILE, JSON.stringify({
+      dayKey: state.dayKey,
+      sentSlots: [...(state.sentSlots instanceof Set ? state.sentSlots : [])],
+      lastDigestAt: state.lastDigestAt,
+    }));
+  } catch { /* best-effort */ }
+}
+function restoreDigestState(state) {
+  if (!DIGEST_STATE_FILE) return;
+  try {
+    const saved = JSON.parse(fs.readFileSync(DIGEST_STATE_FILE, 'utf8'));
+    if (saved?.dayKey === state.dayKey && Array.isArray(saved.sentSlots)) {
+      for (const minute of saved.sentSlots) state.sentSlots.add(minute);
+      if (Number.isFinite(saved.lastDigestAt)) state.lastDigestAt = saved.lastDigestAt;
+    }
+  } catch { /* absent or corrupt: fresh state */ }
+}
+
 function prepareDigestState(state, dayKey) {
   if (!(state.pending instanceof Map)) state.pending = new Map();
   if (!(state.dailyEvents instanceof Map)) state.dailyEvents = new Map();
@@ -609,7 +642,9 @@ function prepareDigestState(state, dayKey) {
     state.gammaUnwindFired.clear();
     state.sentSlots.clear();
     state.lastDigestAt = 0;
+    restoreDigestState(state);
   }
+  persistDigestState(state);
 }
 
 function istDateKey(now) {
@@ -807,6 +842,7 @@ export async function flushScheduledDigests({ digestState, now = Date.now(), bro
   for (const minute of dueSlots) digestState.sentSlots.add(minute);
   const events = [...digestState.pending.values()];
   digestState.pending.clear();
+  persistDigestState(digestState);
   const subscribers = recipientsFor(broadcastChatIds);
   if (!subscribers.length) return { sent: 0, skipped: 'empty' };
   // Pull-first: the Observations section only carries symbols at least one

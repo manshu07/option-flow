@@ -352,9 +352,12 @@ describe('next-day watchlist', () => {
     expect(message).not.toMatch(/jev|quality|advisor|watch probability/i);
   });
 
-  it('returns null when the fired symbol has no market series, and falls back to top movers otherwise', () => {
+  it('falls back to top movers when the fired symbol has no series — the plan is never a one-line fragment', () => {
     const unknown = new Map([['buildup:x', { rule: { type: 'buildup', id: 'x', symbol: 'NOBODY' }, items: [] }]]);
-    expect(nextDayPlanMessage(planMarket(), unknown)).toBeNull();
+    // Owner 2026-12-01: a day with one unknown fired symbol still owes a full
+    // plan — the un-fired top movers pad the list instead of returning null.
+    const plan = nextDayPlanMessage(planMarket(), unknown);
+    expect(plan).toContain('<b>NIFTY</b>');
     const fallback = nextDayPlanMessage(planMarket(), new Map());
     expect(fallback).toContain('<b>NIFTY</b>');
     expect(nextDayPlanMessage(null, buildupEvents())).toBeNull();
