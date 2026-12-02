@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { CandleChart } from '../market-flow/FlowDiagram.tsx';
-import { ChangeText, heatStyle, toneOf } from '../market-flow/FlowParts.tsx';
-import { SymbolMark } from '@/components/common/SymbolMark';
+import { FlowDiagram } from '../market-flow/FlowDiagram.tsx';
+import type { FlowCheck, FlowCandle, FlowSector, FlowSettings, FlowStock, FlowBucket, MarketFlow } from '../market-flow/marketFlowModel.ts';
+import { futuresBuildUp } from '../options-scanner/futuresModel';
 
 interface PulsePathPoint { t: string; pct: number; ltp: number }
 interface PulseContract {
@@ -19,55 +19,94 @@ interface PulseData {
   contracts: PulseContract[]; gainers: PulseContract[]; decliners: PulseContract[];
 }
 
-/** Build a FlowStock-shape object so the board's own CandleChart can render the premium path. */
-function pulseStock(c: PulseContract, underlying: string): any {
-  const candles = c.path.map((p, i) => {
-    const prev = i > 0 ? c.path[i - 1].ltp : p.ltp;
-    return { at: Date.parse(`2026-01-01T${p.t.slice(0, 2)}:${p.t.slice(2)}:00Z`), open: prev, high: Math.max(prev, p.ltp), low: Math.min(prev, p.ltp), close: p.ltp };
-  });
-  const label = `${underlying} ${c.strike}${c.side}`;
+const BUCKET_NAMES: Record<string, string> = {
+  'CE-deep': 'Deep ITM Calls', 'CE-atm': 'ATM Calls', 'CE-otm': 'OTM Calls',
+  'PE-deep': 'Deep ITM Puts', 'PE-atm': 'ATM Puts', 'PE-otm': 'OTM Puts',
+};
+
+const FLOOR_PCT = 0.3;
+
+function epochOf(date: string, hhmm: string): number {
+  return Date.parse(`${date}T${hhmm.slice(0, 2)}:${hhmm.slice(2)}:00+05:30`);
+}
+
+/** Map Pulse contracts into the board's own MarketFlow shape so FlowDiagram
+ *  renders the option-chain premium paths exactly like the futures board. */
+function buildPulseFlow(data: PulseData): MarketFlow {
+  const stocks: FlowStock[] = [];
+  for (const c of data.contracts) {
+    const side: FlowStock['side'] = c.changePct > FLOOR_PCT ? 'bullish' : c.changePct < -FLOOR_PCT ? 'bearish' : null;
+    const oiFrom = Math.round(c.oi / (1 + (c.oiChangePct ?? 0) / 100 || 1));
+    const candles: FlowCandle[] = c.path.map(p => ({ at: epochOf(data.date, p.t), close: p.ltp, oi: c.oi }));
+    const fut = {
+      contractDate: data.expiry, months: [], price: c.ltp, priceFrom: c.path[0]?.ltp ?? c.ltp,
+      priceChange: c.ltp - (c.path[0]?.ltp ?? c.ltp), priceChangePct: c.changePct,
+      oi: c.oi, oiFrom, oiChange: c.oi - oiFrom, oiChangePct: c.oiChangePct,
+      from: candles[0]?.at ?? null, to: (candles.at(-1)?.at ?? Date.now()) + 60_000,
+      buildUp: futuresBuildUp(c.ltp - (c.path[0]?.ltp ?? c.ltp), c.oi - oiFrom),
+    };
+    const sector = c.side === 'PE' ? (c.strike > (data.spot ?? c.strike) ? 'PE-deep' : 'PE-otm') : (c.strike < (data.spot ?? c.strike) ? 'CE-deep' : 'CE-otm');
+    const checks: FlowCheck[] = [
+      { id: 'fresh', label: 'Fresh', pass: true, note: '' },
+      { id: 'spot', label: 'Spot', pass: true, note: '' },
+      { id: 'day', label: 'Day', pass: null, note: '' },
+      { id: 'hour', label: 'Hour', pass: null, note: '' },
+      { id: 'quarter', label: 'Quarter', pass: null, note: '' },
+      { id: 'options', label: 'Options', pass: true, note: '' },
+      { id: 'sector', label: 'Sector', pass: null, note: '' },
+    ];
+    stocks.push({
+      symbol: `${c.strike}${c.side}`, name: `${data.underlying} ${c.strike} ${c.side}`, kind: 'index',
+      sector, sectorLabel: BUCKET_NAMES[sector] ?? sector, lot: 25, expiry: data.expiry,
+      spot: c.ltp, prevClose: c.path[0]?.ltp ?? null, spotChangePct: c.changePct,
+      fut, futDay: fut, futHour: fut, futQuarter: fut, futures: 'read',
+      changePct: c.changePct, source: 'futures', oiChangePct: c.oiChangePct,
+      buildUp: fut.buildUp, side,
+      options: { putOi: c.side === 'PE' ? c.oi : 0, callOi: c.side === 'CE' ? c.oi : 0, putOiAdded: null, callOiAdded: null, pcr: null },
+      support: null, support2: null, resistance: null, resistance2: null, zone: null,
+      profile: [], zoneNote: 'Pulse — premium path per contract', checks,
+      strength: null, rank: null, candles,
+    });
+  }
+
+  const bullish = stocks.filter(s => s.side === 'bullish').sort((a, b) => (b.changePct ?? 0) - (a.changePct ?? 0));
+  const bearish = stocks.filter(s => s.side === 'bearish').sort((a, b) => (a.changePct ?? 0) - (b.changePct ?? 0));
+  const rangebound = stocks.filter(s => s.side == null);
+
+  const sectorIds = [...new Set(stocks.map(s => s.sector))];
+  const sectors: FlowSector[] = sectorIds.map(id => {
+    const members = stocks.filter(s => s.sector === id);
+    const measured = members.filter(s => s.changePct != null);
+    return {
+      id, label: BUCKET_NAMES[id] ?? id, count: members.length,
+      bullish: members.filter(s => s.side === 'bullish').length,
+      bearish: members.filter(s => s.side === 'bearish').length,
+      rangebound: members.filter(s => s.side == null).length,
+      unread: 0,
+      lean: ((): FlowSector['lean'] => {
+        const b = members.filter(s => s.side === 'bullish').length;
+        const r = members.filter(s => s.side === 'bearish').length;
+        if (b > r) return 'bullish'; if (r > b) return 'bearish'; return 'mixed';
+      })(),
+      changePct: measured.length ? +(measured.reduce((sum, s) => sum + (s.changePct ?? 0), 0) / measured.length).toFixed(1) : null,
+      symbols: members.map(s => s.symbol),
+    };
+  }).sort((a, b) => (b.changePct ?? 0) - (a.changePct ?? 0));
+
+  const buckets: Record<FlowBucket, FlowStock[]> = {
+    LONG_BUILD: bullish, SHORT_COVER: [],
+    SHORT_BUILD: bearish, LONG_UNWIND: [],
+  };
+
+  const lastT = stocks.reduce((max, s) => Math.max(max, s.candles.at(-1)?.at ?? 0), 0);
   return {
-    symbol: label, name: label, kind: 'index', sector: 'pulse', expiry: '',
-    spot: c.ltp, prevClose: c.path[0]?.ltp ?? null, spotChangePct: c.changePct,
-    candles, fut: { priceFrom: c.path[0]?.ltp ?? c.ltp, price: c.ltp, changePct: c.changePct }, futDay: null, futHour: null, futQuarter: null,
-    futures: 'read', changePct: c.changePct, source: 'futures', oiChangePct: c.oiChangePct, buildUp: null,
-    side: c.changePct >= 0 ? 'bullish' : 'bearish', options: { putOi: 0, callOi: 0, putOiAdded: null, callOiAdded: null, pcr: null },
-    support: null, resistance: null, zone: null, lot: 25, window: 'day',
-  } as any;
+    asOf: lastT, date: data.date, window: 'day', floorPct: FLOOR_PCT,
+    stocks, sectors, bullish, bearish, rangebound, unread: [],
+    buckets, featured: { bullish: bullish.slice(0, 3), bearish: bearish.slice(0, 3) },
+    futures: { read: stocks.length, unavailable: 0, failed: 0, pending: 0, total: stocks.length, latestAt: lastT || null },
+    provisional: false,
+  };
 }
-
-
-function Fan({ contracts }: { contracts: PulseContract[] }) {
-  if (!contracts.length) return null;
-  const width = 900; const height = 320;
-  const maxAbs = Math.max(30, ...contracts.flatMap(c => c.path.map(p => Math.abs(p.pct))));
-  const times = [...new Set(contracts.flatMap(c => c.path.map(p => p.t)))].sort();
-  const x = (t: string) => times.length > 1 ? (times.indexOf(t) / (times.length - 1)) * width : 0;
-  const y = (pct: number) => height / 2 - (pct / maxAbs) * (height / 2 - 10);
-  return (
-    <svg className="pulse-fan" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label="Premium change paths">
-      <line x1={0} y1={height / 2} x2={width} y2={height / 2} stroke="var(--mf-dim, #999)" strokeDasharray="4 4" />
-      {contracts.map(c => (
-        <polyline key={`${c.strike}${c.side}`}
-          points={c.path.map(p => `${x(p.t)},${y(p.pct)}`).join(' ')}
-          fill="none" stroke={c.changePct >= 0 ? '#0f9d58' : '#d93025'} strokeOpacity={Math.min(0.85, 0.25 + Math.abs(c.changePct) / 60)} strokeWidth={Math.min(2.2, 0.6 + Math.abs(c.changePct) / 40)} />
-      ))}
-      <text x={8} y={16} fontSize={12} fill="#0f9d58">+{maxAbs.toFixed(0)}%</text>
-      <text x={8} y={height - 6} fontSize={12} fill="#d93025">-{maxAbs.toFixed(0)}%</text>
-    </svg>
-  );
-}
-
-function statTile(label: string, value: ReactNode, tone?: 'bullish' | 'bearish' | null, sub?: string) {
-  return (
-    <div className="pulse-stat">
-      <div className="pulse-stat__label">{label}</div>
-      <div className="pulse-stat__value" style={tone ? { color: tone === 'bullish' ? '#0f9d58' : '#d93025' } : undefined}>{value}</div>
-      {sub ? <div className="pulse-stat__sub">{sub}</div> : null}
-    </div>
-  );
-}
-
 
 export default function PulsePage({ tabs }: { tabs?: ReactNode }) {
   const [data, setData] = useState<PulseData | null>(null);
@@ -76,67 +115,24 @@ export default function PulsePage({ tabs }: { tabs?: ReactNode }) {
     let alive = true;
     const load = () => fetch('/api/pulse').then(r => r.json()).then(d => { if (alive) { setData(d); setError(null); } }).catch(() => { if (alive) setError('Pulse data unavailable'); });
     load();
-    const timer = window.setInterval(load, 20_000);
+    const timer = window.setInterval(load, 30_000);
     return () => { alive = false; window.clearInterval(timer); };
   }, []);
 
-  const top = data ? [...data.gainers.slice(0, 3), ...data.decliners.slice(0, 3)] : [];
+  const settings: FlowSettings = useMemo(() => ({ window: 'day', scope: 'all', floorPct: FLOOR_PCT, named: null, lines: 'all' }), []);
+  const flow = useMemo(() => (data ? buildPulseFlow(data) : null), [data]);
 
   return (
-    <div className="pulse-page">
+    <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 60px)' }}>
       <div className="pagebar-row">{tabs}</div>
-      {error ? <div className="pulse-error">{error}</div> : null}
-      {!data ? <div className="pulse-error">Reading NIFTY chain…</div> : (
-        <>
-          <div className="pulse-stats">
-            {statTile('BIAS', data.bias > 0 ? 'BULLISH' : data.bias < 0 ? 'BEARISH' : 'NEUTRAL', data.bias > 0 ? 'bullish' : data.bias < 0 ? 'bearish' : null, `score ${data.bias >= 0 ? '+' : ''}${data.bias}`)}
-            {statTile('PUT / CALL RATIO', data.pcr ?? '—', data.pcr != null && data.pcr >= 1 ? 'bullish' : 'bearish', 'put OI / call OI')}
-            {statTile('MAX PAIN', data.maxPain ?? '—', null, 'least writer loss')}
-            {statTile('PUT WALL', data.putWall ?? '—', 'bullish', 'support')}
-            {statTile('CALL WALL', data.callWall ?? '—', 'bearish', 'resistance')}
-            {statTile('ATM STRADDLE', data.straddle ?? '—')}
-            {statTile('UP / DOWN', `${data.upCount} / ${data.downCount}`, null, `of ${data.total} contracts`)}
-          </div>
-          <div className="pulse-buckets">
-            {Object.entries(data.buckets).map(([k, v]) => (
-              <div key={k} className="pulse-bucket"><span className="pulse-bucket__label">{k.replace('-', ' · ')}</span> <ChangeText value={v} digits={1} /></div>
-            ))}
-          </div>
-          <div className="pulse-fanwrap">{data.contracts.length ? <Fan contracts={data.contracts} /> : <div className="pulse-fan pulse-fan--empty">Reading the captured chain…</div>}</div>
-          <div className="pulse-charts">
-            {top.map(c => {
-              const stock = pulseStock(c, data.underlying);
-              return (
-                <div key={`c${c.strike}${c.side}`} className="pulse-chartcard">
-                  <div className="pulse-chartcard__id"><SymbolMark symbol={data.underlying} kind="index" size={14} showTitle={false} className="mf-logo" /><b>{data.underlying} {c.strike}{c.side}</b> <ChangeText value={c.changePct} /></div>
-                  <CandleChart stock={stock} width={330} height={150} levels={false} />
-                  {c.flow ? <div className="pulse-strike__flow">{c.flow}</div> : null}
-                </div>
-              );
-            })}
-          </div>
-          <div className="pulse-cols">
-            <div className="pulse-col">
-              <h3>▲ Top premium gainers</h3>
-              {data.gainers.map(c => (
-                <div key={`g${c.strike}${c.side}`} className={`mf-tile is-dg ${toneOf({ side: c.changePct >= 0 ? 'bullish' : 'bearish' } as any)}`} style={{ height: 'auto' }}>
-                  <span className="mf-tile__main"><span className="mf-tile__id"><b>{c.strike} {c.side}</b></span>
-                  <span className="mf-tile__row"><ChangeText value={c.changePct} /> · ₹{c.ltp.toFixed(2)} · OI {c.oi}{c.flow ? ` · ${c.flow}` : ''}</span></span>
-                </div>
-              ))}
-            </div>
-            <div className="pulse-col">
-              <h3>▼ Top premium decliners</h3>
-              {data.decliners.map(c => (
-                <div key={`d${c.strike}${c.side}`} className={`mf-tile is-dg ${toneOf({ side: c.changePct >= 0 ? 'bullish' : 'bearish' } as any)}`} style={{ height: 'auto' }}>
-                  <span className="mf-tile__main"><span className="mf-tile__id"><b>{c.strike} {c.side}</b></span>
-                  <span className="mf-tile__row"><ChangeText value={c.changePct} /> · ₹{c.ltp.toFixed(2)} · OI {c.oi}{c.flow ? ` · ${c.flow}` : ''}</span></span>
-                </div>
-              ))}
-            </div>
-          </div>
-          <div className="pulse-note">NIFTY {data.expiry} · premium % change vs day's first captured print · refreshes every 20s · educational only</div>
-        </>
+      {error ? <div className="pulse-error">Pulse data unavailable — {error}</div> : null}
+      {!data || !flow ? (
+        <div className="pulse-error">Reading NIFTY option chain for pulse… (first build takes a moment)</div>
+      ) : (
+        <div style={{ flex: 1, minHeight: 0 }}>
+          <FlowDiagram flow={flow} settings={{ named: settings.named, lines: settings.lines }}
+            status={<span style={{ fontSize: 12, color: 'var(--mf-dim, #888)' }}>Option Pulse · NIFTY {data.expiry} · premium % change per contract · PCR {data.pcr ?? '—'} · max pain {data.maxPain ?? '—'} · straddle {data.straddle ?? '—'}</span>} />
+        </div>
       )}
     </div>
   );
