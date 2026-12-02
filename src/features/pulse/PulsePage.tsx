@@ -108,12 +108,16 @@ function buildPulseFlow(data: PulseData): MarketFlow {
   };
 }
 
+// SWR-style last-good: a tab remount renders the previous payload instantly
+// instead of the 'Reading NIFTY chain…' placeholder while the fetch runs.
+let lastGood: PulseData | null = null;
+
 export default function PulsePage({ tabs }: { tabs?: ReactNode }) {
-  const [data, setData] = useState<PulseData | null>(null);
+  const [data, setData] = useState<PulseData | null>(lastGood);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
-    const load = () => fetch('/api/pulse').then(r => r.json()).then(d => { if (alive) { setData(d); setError(null); } }).catch(() => { if (alive) setError('Pulse data unavailable'); });
+    const load = () => fetch('/api/pulse').then(r => r.json()).then(d => { if (alive) { setData(d); setError(null); lastGood = d; } }).catch(() => { if (alive) setError('Pulse data unavailable'); });
     load();
     const timer = window.setInterval(load, 30_000);
     return () => { alive = false; window.clearInterval(timer); };

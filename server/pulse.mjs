@@ -151,3 +151,16 @@ export function buildPulse({ scanDir, date, underlying = 'NIFTY' }) {
     contracts, gainers, decliners,
   };
 }
+
+// TTL cache: the pulse rebuild parses every captured minute file of the day
+// (~60 files). The page polls every 20s, so a full rebuild per request is
+// wasteful — serve the cached build for up to 45s.
+let pulseCache = null;
+
+export function buildPulseCached(opts, now = Date.now()) {
+  const key = `${opts.date}|${opts.underlying ?? 'NIFTY'}`;
+  if (pulseCache && pulseCache.key === key && now - pulseCache.at < 45_000) return pulseCache.data;
+  const data = buildPulse(opts);
+  if (data) pulseCache = { key, at: now, data };
+  return data;
+}

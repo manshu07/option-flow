@@ -35,7 +35,7 @@
  * never sent to the browser.
  */
 import crypto from 'node:crypto';
-import { buildPulse } from './pulse.mjs';
+import { buildPulseCached } from './pulse.mjs';
 
 // TEMP OOM diagnostic (2026-12-02 evening crash-loop, 4GB BuildJsonArray):
 // log the size + call site of any giant JSON.parse BEFORE it can OOM the
@@ -1627,7 +1627,7 @@ async function handle(req, res) {
   }
 
   if (p === '/api/pulse') {
-    const body = buildPulse({ scanDir: path.join(DATA_DIR, 'dhan'), date: dayKeyFor(Date.now()), underlying: 'NIFTY' });
+    const body = buildPulseCached({ scanDir: path.join(DATA_DIR, 'dhan'), date: dayKeyFor(Date.now()), underlying: 'NIFTY' });
     return send(res, body ? 200 : 503, body ?? { error: 'Pulse: no captured chain for today yet.' });
   }
 
