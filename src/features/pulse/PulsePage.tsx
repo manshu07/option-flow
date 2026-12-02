@@ -139,7 +139,7 @@ export default function PulsePage({ tabs }: { tabs?: ReactNode }) {
       {!data || !flow ? (
         <div className="pulse-error">Reading NIFTY option chain for pulse… (first build takes a moment)</div>
       ) : (
-        <div className="ui-flow" data-window="day" data-layout={layout} style={{ flex: 1, minHeight: 0 }}>
+        <div className="ui-flow" data-window="day" data-layout={layout} style={{ flex: '1 1 auto', minHeight: 520, height: 'calc(100vh - 320px)' }}>
           <FlowBoard flow={flow} settings={{ named: settings.named, lines: settings.lines }} layout={layout}
             status={<span style={{ fontSize: 12, color: 'var(--mf-dim, #888)' }}>Option Pulse · NIFTY {data.expiry} · premium % change per contract · PCR {data.pcr ?? '—'} · max pain {data.maxPain ?? '—'} · straddle {data.straddle ?? '—'}</span>} />
         </div>
