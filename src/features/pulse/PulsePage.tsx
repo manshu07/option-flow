@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { FlowDiagram } from '../market-flow/FlowDiagram.tsx';
+import { FlowBoard } from '../market-flow/FlowBoard.tsx';
 import type { FlowCheck, FlowCandle, FlowSector, FlowSettings, FlowStock, FlowBucket, MarketFlow } from '../market-flow/marketFlowModel.ts';
 import { futuresBuildUp } from '../options-scanner/futuresModel';
 
@@ -125,6 +125,12 @@ export default function PulsePage({ tabs }: { tabs?: ReactNode }) {
 
   const settings: FlowSettings = useMemo(() => ({ window: 'day', scope: 'all', floorPct: FLOOR_PCT, named: null, lines: 'all' }), []);
   const flow = useMemo(() => (data ? buildPulseFlow(data) : null), [data]);
+  const [layout, setLayout] = useState<'diagram' | 'desktop' | 'tablet'>(window.innerWidth >= 1280 ? 'diagram' : window.innerWidth >= 1100 ? 'desktop' : 'tablet');
+  useEffect(() => {
+    const onResize = () => setLayout(window.innerWidth >= 1280 ? 'diagram' : window.innerWidth >= 1100 ? 'desktop' : 'tablet');
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 60px)' }}>
@@ -133,8 +139,8 @@ export default function PulsePage({ tabs }: { tabs?: ReactNode }) {
       {!data || !flow ? (
         <div className="pulse-error">Reading NIFTY option chain for pulse… (first build takes a moment)</div>
       ) : (
-        <div style={{ flex: 1, minHeight: 0 }}>
-          <FlowDiagram flow={flow} settings={{ named: settings.named, lines: settings.lines }}
+        <div className="ui-flow" data-window="day" data-layout={layout} style={{ flex: 1, minHeight: 0 }}>
+          <FlowBoard flow={flow} settings={{ named: settings.named, lines: settings.lines }} layout={layout}
             status={<span style={{ fontSize: 12, color: 'var(--mf-dim, #888)' }}>Option Pulse · NIFTY {data.expiry} · premium % change per contract · PCR {data.pcr ?? '—'} · max pain {data.maxPain ?? '—'} · straddle {data.straddle ?? '—'}</span>} />
         </div>
       )}
