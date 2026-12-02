@@ -3,6 +3,8 @@ import { CapsuleSegmented, type CapsuleOption } from '@/components/common/Capsul
 import { MarketFlowPage } from '@/features/market-flow/MarketFlowPage';
 import { StrikeFlowPage } from '@/features/strike-flow/StrikeFlowPage';
 import { ObservationsPage } from '@/features/observations/ObservationsPage';
+import PulsePage from '@/features/pulse/PulsePage';
+import '@/features/pulse/pulse.css';
 import { uniqueObservationCards } from '@/features/observations/observationModel';
 import { loadUnderlyings, type Underlying } from '@/lib/underlyings';
 
