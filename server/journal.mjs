@@ -509,7 +509,7 @@ function dayVerdictFromCandles(candles, prevClose) {
   };
 }
 
-function eodCloseOutcome(card, base, snapshots, candles, prevClose, now) {
+export function eodCloseOutcome(card, base, snapshots, candles, prevClose, now) {
   const later = snapshotsForCard(card, snapshots);
   const lastRow = [...later].reverse().map(snapshot => rowFor(card, snapshot)).find(row => row && Number.isFinite(row[2]) && row[2] > 0);
   const closePremium = lastRow ? lastRow[2] : null;

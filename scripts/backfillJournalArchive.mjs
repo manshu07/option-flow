@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
-import { resolveCard, trackCardFollowThrough, withJournalStoreLock } from '../server/journal.mjs';
+import { eodCloseOutcome, resolveCard, trackCardFollowThrough, withJournalStoreLock } from '../server/journal.mjs';
 import { isMarketSessionTime, marketCloseMinuteFor, marketParts } from '../src/lib/marketSession.ts';
 import { readFutures } from '../server/replayStorage.mjs';
 
@@ -62,9 +62,22 @@ export function backfillJournalFollowThrough({ date, inputPath, obsPath, dryRun 
       if (!followThrough.futures && card.outcome?.followThrough?.from === card.at && card.outcome.followThrough.futures) {
         followThrough.futures = card.outcome.followThrough.futures;
       }
-      const legacy = card.outcome ?? resolveCard(card, snapshots);
+      let legacy = card.outcome ?? resolveCard(card, snapshots);
       // Never invent a settled journal outcome when no readable contract exists.
       if (!legacy) return card;
+      // Intraday EOD close (2026-12-02 rule, applied retroactively): an open
+      // intraday-lane card of this date closes with a day verdict instead of
+      // drifting open forever. Swing/positional lanes carry over untouched.
+      const cardHorizon = typeof card.horizon === 'string' && card.horizon ? card.horizon : 'intraday';
+      if ((!legacy.status || legacy.status === 'open') && cardHorizon === 'intraday') {
+        const prevClose = (() => { try { return readFutures(path.dirname(path.resolve(inputPath)), date, card.symbol)?.months?.[0]?.prevClose ?? null; } catch { return null; } })();
+        let futuresCandles2 = null;
+        try {
+          const future = isRaw ? readFutures(path.dirname(path.resolve(inputPath)), date, card.symbol) : archivedFutures[card.symbol];
+          if (future?.symbol === card.symbol && future?.session === date && Array.isArray(future.months?.[0]?.candles)) futuresCandles2 = future.months[0].candles;
+        } catch { /* unavailable */ }
+        legacy = eodCloseOutcome(card, { ...legacy, status: 'open' }, snapshots, futuresCandles2 ?? [], prevClose, marketCloseMinuteFor(now) ? Date.parse(`${date}T10:15:00Z`) : now);
+      }
       const outcome = { ...legacy, followThrough };
       if (JSON.stringify(outcome) === JSON.stringify(card.outcome)) return card;
       changes.push({ symbol: card.symbol, strike: card.strike, side: card.side, status: legacy.status, followThrough });
