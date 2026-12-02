@@ -11,6 +11,7 @@ import {
   formatCteAction,
   formatCteLabel,
   formatCteTrail,
+  formatDayVerdict,
   formatNoiseStopNote,
   formatPcrContext,
   formatPcrTable,
@@ -183,6 +184,7 @@ function outcomeLabel(card: ObservationCard): string {
   switch (card.outcome?.status) {
     case 'tgt1': return 'TGT1';
     case 'sl': return 'SL';
+    case 'eod': return 'Intraday closed';
     case 'open': return 'Open';
     case 'ambiguous': return 'Ambiguous';
     default: return '—';
@@ -298,6 +300,10 @@ function OutcomeVerification({ card, table = false }: { card: ObservationCard; t
         <summary>{outcomeLabel(card)}</summary>
         <div className="obs-verification__body">
           <p className="obs-verification__journal">Recorded journal status: <b>{outcomeLabel(card)}</b></p>
+          {(() => {
+            const verdict = formatDayVerdict(card.outcome);
+            return verdict ? <p className="obs-verification__dayverdict">{verdict}{Number.isFinite(card.outcome?.closePremium) ? ` · option closed ~₹${card.outcome!.closePremium!.toFixed(2)}` : ''}</p> : null;
+          })()}
           {content}
           {noiseStopNote && <p className="obs-verification__notice">{noiseStopNote}</p>}
         </div>

@@ -488,6 +488,46 @@ function emptyOpen(card, snapshots, now) {
   });
 }
 
+// INTRADAY EOD CLOSE (owner 2026-12-02): an intraday-lane card that neither
+// hit SL nor TGT1 by the session close is CLOSED here, not left drifting
+// open. Before closing it records a DAY VERDICT — the stock's session OHLC
+// and how far it actually travelled in % — so the card says what the stock
+// did all day, not just what the option did.
+function dayVerdictFromCandles(candles, prevClose) {
+  const list = (Array.isArray(candles) ? candles : [])
+    .filter(c => Number.isFinite(c?.at) && Number.isFinite(c?.close) && c.close > 0
+      && (() => { const d = new Date(c.at + 19_800_000); const m = d.getUTCHours() * 60 + d.getUTCMinutes(); return m >= 550 && m <= 935; })());
+  if (!list.length) return null;
+  return {
+    open: list[0].open ?? list[0].close,
+    high: Math.max(...list.map(c => c.high ?? c.close)),
+    low: Math.min(...list.map(c => c.low ?? c.close)),
+    close: list.at(-1).close,
+    samples: list.length,
+    movePct: prevClose > 0 ? round2((list.at(-1).close / prevClose - 1) * 100) : null,
+    openClosePct: list[0].open > 0 ? round2((list.at(-1).close / list[0].open - 1) * 100) : null,
+  };
+}
+
+function eodCloseOutcome(card, base, snapshots, candles, prevClose, now) {
+  const later = snapshotsForCard(card, snapshots);
+  const lastRow = [...later].reverse().map(snapshot => rowFor(card, snapshot)).find(row => row && Number.isFinite(row[2]) && row[2] > 0);
+  const closePremium = lastRow ? lastRow[2] : null;
+  const denominator = (card.entry - card.sl) || null;
+  const dayVerdict = dayVerdictFromCandles(candles, prevClose);
+  return {
+    ...base,
+    status: 'eod',
+    eod: true,
+    dayVerdict,
+    closePremium,
+    r: closePremium != null && denominator > 0
+      ? round2((card.bias === 'bearish' ? card.entry - closePremium : closePremium - card.entry) / denominator)
+      : null,
+    computedAt: later.at(-1)?.t ?? sessionCloseAt(card.date) ?? now,
+  };
+}
+
 /** Resolve persisted observations once after close, grouped by each card's own session date. */
 export async function runJournal({ obsPath, readMinute, readFuturesSnapshot = () => null, now = Date.now(), log = () => {}, send } = {}) {
   if (!obsPath || typeof readMinute !== 'function') return { skipped: 'not configured' };
@@ -641,17 +681,27 @@ export async function runJournal({ obsPath, readMinute, readFuturesSnapshot = ()
       ? result.followThrough
       : trackCardFollowThrough(card, snapshots, { futuresCandles: futuresByCard.get(`${card.symbol}|${card.date}`) });
     const taggedResult = tagNoiseStop(card, result, snapshots, cteByCard.get(`${card.symbol}|${card.date}`), followThrough);
-    const enriched = {
+    let enriched = {
       ...taggedResult,
       ...(followThrough ? { followThrough } : {}),
     };
+    // Intraday lane: at/after the session close an OPEN card is closed with a
+    // day verdict (stock session OHLC + % move). Swing/positional carry over.
+    const cardHorizon = typeof card.horizon === 'string' && card.horizon ? card.horizon : 'intraday';
+    const eodCloseAt = sessionCloseAt(sessionDate);
+    const eodDue = card.date === sessionDate && cardHorizon === 'intraday' && (eodCloseAt == null || now >= eodCloseAt);
+    let eodClosed = false;
+    if (enriched.status === 'open' && eodDue && !provisional) {
+      enriched = eodCloseOutcome(card, enriched, snapshots, futuresByCard.get(`${card.symbol}|${card.date}`) ?? [], cteByCard.get(`${card.symbol}|${card.date}`)?.prevClose ?? null, now);
+      eodClosed = true;
+    }
     const noiseStopChanged = typeof taggedResult.noiseStop === 'boolean' && typeof card.outcome?.noiseStop !== 'boolean';
-    if (card.outcome && !reResolved && followThroughComplete && !noiseStopChanged) return card;
+    if (card.outcome && !reResolved && !eodClosed && followThroughComplete && !noiseStopChanged) return card;
     written++;
     const finalOutcome = reResolved ? { ...enriched, provisional: undefined } : enriched;
-    if (!card.outcome && result.status !== 'open') {
+    if ((!card.outcome && result.status !== 'open') || (eodClosed && (!card.outcome || card.outcome?.status === 'open'))) {
       const dateCards = resolvedByDate.get(card.date) ?? [];
-      dateCards.push({ ...card, outcome: result });
+      dateCards.push({ ...card, outcome: eodClosed ? finalOutcome : result });
       resolvedByDate.set(card.date, dateCards);
     }
     updates.set(journalCardKey(card), finalOutcome);

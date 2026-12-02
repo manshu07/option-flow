@@ -931,3 +931,60 @@ describe('resolveSwingDay', () => {
     expect(resolveSwingDay(card, [], '2026-11-18')).toBeNull();
   });
 });
+
+describe('intraday EOD close with day verdict', () => {
+  const EDATE = '2026-12-07';
+  const EAT = Date.parse(`${EDATE}T03:45:00Z`);
+  const eCloseAt = (d: string) => Date.parse(`${d}T10:15:00Z`);
+  it('closes an open intraday card at session end with the stock day OHLC + % move', async () => {
+    const dir = tempDir();
+    const obsPath = join(dir, 'observations.json');
+    writeFileSync(obsPath, JSON.stringify({ cards: [card({ date: EDATE, id: `TMPV|${EDATE}` })] }));
+    const fixtures = new Map([
+      ['0915', snapshot(EDATE, EAT, [optionRow(265, 0, 5), optionRow(260, 1, 5)])],
+      ['0916', snapshot(EDATE, EAT + 60_000, [optionRow(265, 0, 4.8), optionRow(260, 1, 2.5)])],
+    ]);
+    const readMinute = vi.fn(async (_date: string, hhmm: string) => fixtures.get(hhmm) ?? null);
+    const readFuturesSnapshot = vi.fn((_symbol: string, date: string) => ({
+      symbol: _symbol,
+      session: date,
+      months: [{
+        date: '2026-12-29',
+        prevClose: 101,
+        candles: [
+          { at: EAT, open: 100, high: 103, low: 99, close: 102 },
+          { at: EAT + 373 * 60_000, open: 102, high: 105, low: 101, close: 103 },
+        ],
+      }],
+    }));
+
+    const result = await runJournal({ obsPath, readMinute, readFuturesSnapshot, now: eCloseAt(EDATE) + 60_000 });
+    expect(result.skipped).toBeUndefined();
+    const stored = JSON.parse(readFileSync(obsPath, 'utf8')).cards[0];
+    expect(stored.outcome.status).toBe('eod');
+    expect(stored.outcome.dayVerdict).toMatchObject({ open: 100, high: 105, low: 99, close: 103, samples: 2, movePct: 1.98 });
+    expect(stored.outcome.closePremium).toBe(4.8);
+    expect(stored.outcome.r).toBeCloseTo(-0.09, 2);
+
+    // Idempotent: a second close pass must not re-open or duplicate the verdict.
+    const second = await runJournal({ obsPath, readMinute, readFuturesSnapshot, now: eCloseAt(EDATE) + 120_000 });
+    const again = JSON.parse(readFileSync(obsPath, 'utf8')).cards[0];
+    expect(again.outcome.status).toBe('eod');
+    expect(second.written ?? 0).toBeLessThanOrEqual(1);
+  });
+
+  const SDATE = '2026-12-09';
+  it('leaves swing-lane cards open across sessions (no EOD close)', async () => {
+    const dir = tempDir();
+    const obsPath = join(dir, 'observations.json');
+    writeFileSync(obsPath, JSON.stringify({ cards: [card({ horizon: 'swing', date: SDATE, id: `TMPV|${SDATE}` })] }));
+    const fixtures = new Map([
+      ['0915', snapshot(SDATE, EAT, [optionRow(265, 0, 5)])],
+    ]);
+    const readMinute = vi.fn(async (_date: string, hhmm: string) => fixtures.get(hhmm) ?? null);
+    const result = await runJournal({ obsPath, readMinute, readFuturesSnapshot: () => null, now: eCloseAt(SDATE) + 60_000 });
+    const stored = JSON.parse(readFileSync(obsPath, 'utf8')).cards[0];
+    expect(result.skipped).toBeUndefined();
+    expect(stored.outcome?.status ?? 'open').not.toBe('eod');
+  });
+});

@@ -1,4 +1,4 @@
-export type ObservationOutcomeStatus = 'tgt1' | 'sl' | 'open' | 'ambiguous';
+export type ObservationOutcomeStatus = 'tgt1' | 'sl' | 'open' | 'ambiguous' | 'eod';
 
 export type FollowThroughCoverage = 'complete' | 'partial' | 'missing';
 export type FollowThroughSequence = 'sl-first' | 'target-first' | 'ambiguous' | 'none-observed';
@@ -43,10 +43,39 @@ export interface ObservationFollowThrough {
   futures?: ObservationFuturesRange | null;
 }
 
+export interface ObservationDayVerdict {
+  open?: number;
+  high?: number;
+  low?: number;
+  close?: number;
+  movePct?: number | null;
+  openClosePct?: number | null;
+  samples?: number;
+}
+
 export interface ObservationOutcome {
   status?: ObservationOutcomeStatus;
   followThrough?: ObservationFollowThrough | null;
   noiseStop?: boolean;
+  /** Intraday lane: card closed at session end with the stock's day OHLC + % move. */
+  eod?: boolean;
+  dayVerdict?: ObservationDayVerdict | null;
+  closePremium?: number | null;
+}
+
+export function formatDayVerdict(outcome: ObservationOutcome | null | undefined): string | null {
+  const v = outcome?.dayVerdict;
+  if (!v || !Number.isFinite(v.close)) return null;
+  const o = Number.isFinite(v.open) ? v.open : null;
+  const pct = Number.isFinite(v.movePct as number) ? `${(v.movePct as number) >= 0 ? '+' : ''}${(v.movePct as number).toFixed(2)}%` : null;
+  const intra = Number.isFinite(v.openClosePct as number) ? `${(v.openClosePct as number) >= 0 ? '+' : ''}${(v.openClosePct as number).toFixed(2)}%` : null;
+  const parts = [
+    o != null ? `O ${o.toFixed(2)} → C ${v.close!.toFixed(2)}` : `C ${v.close!.toFixed(2)}`,
+    `H ${Number.isFinite(v.high) ? v.high!.toFixed(2) : '—'} L ${Number.isFinite(v.low) ? v.low!.toFixed(2) : '—'}`,
+    pct ? `day ${pct}` : null,
+    intra ? `open→close ${intra}` : null,
+  ].filter(Boolean);
+  return `Day verdict — stock ${parts.join(' · ')}`;
 }
 
 export function formatNoiseStopNote(outcome: ObservationOutcome | null | undefined): string | null {
