@@ -37,6 +37,10 @@
 import crypto from 'node:crypto';
 import { buildPulseCached } from './pulse.mjs';
 
+// Pre-build the Option Pulse at boot (background) so the tab renders instantly
+// on first visit; incremental afterwards (only new minute files are parsed).
+setTimeout(() => { try { buildPulseCached({ scanDir: path.join(DATA_DIR, 'dhan'), date: dayKeyFor(Date.now()), underlying: 'NIFTY' }); } catch { /* boot pre-build is best-effort */ } }, 8_000);
+
 // TEMP OOM diagnostic (2026-12-02 evening crash-loop, 4GB BuildJsonArray):
 // log the size + call site of any giant JSON.parse BEFORE it can OOM the
 // heap. Remove once the parse site is fixed.
