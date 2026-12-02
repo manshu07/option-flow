@@ -43,8 +43,7 @@ const origJsonParse = JSON.parse;
 JSON.parse = function giantParseGuard(text, reviver) {
   if (typeof text === 'string' && text.length > 20_000_000) {
     const mb = (text.length / 1e6).toFixed(0);
-    const stack = (new Error().stack ?? '').split('
-').slice(1, 7).join(' | ');
+    const stack = (new Error().stack ?? '').split('\n').slice(1, 7).join(' | ');
     console.error(`GIANT JSON.parse ~${mb}MB at: ${stack}`);
   }
   return origJsonParse.call(JSON, text, reviver);
