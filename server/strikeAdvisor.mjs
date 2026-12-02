@@ -794,10 +794,11 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
   // premium with gamma and the decay of the intended hold. The stock price each
   // level needs travels with the card, so a target is never a bare percentage.
   const days = Math.max(1, Math.min(holdDays, Math.floor(years * 365)));
-  // Preferred basis: what THIS stock has actually done over the same hold,
-  // from the owner's equity history (spot — the option's own underlying).
-  // p30 is the move 70% of past windows reached; the stop sits at the adverse
-  // p85, which only 15% of windows exceeded.
+  const priced = move => round2(Math.max(0.05, premiumAtLevel({ level: card.side === 'PE' ? spot - move : spot + move, strike: card.strike, years, iv, side: card.side, days }) ?? entry));
+  // PRIMARY BASIS — CTE-ATR (owner 2026-12-02, CSV percentiles revoked): the
+  // owner's own CTE script sizes levels from live ATR — SL 1.5× / T1 2× /
+  // T2 3× — so volatility drives the stop, not a stale history file.
+  const useLegacy = String(process.env.ADVISOR_LEVEL_BASIS || 'cte-atr') === 'legacy';
   const hhmm = hhmmIst(Number.isFinite(card?.at) ? card.at : now);
   const histTarget = moveStats ? moveFor({ stats: moveStats, hhmm, holdDays: days, side: card.side, percentile: 30 }) : null;
   const histStretch = moveStats ? moveFor({ stats: moveStats, hhmm, holdDays: days, side: card.side, percentile: 70 }) : null;
@@ -820,8 +821,36 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
   const barsPerSession = Math.max(1, 375 / barMinutes);
   const horizonAtr = Number.isFinite(atr) && atr > 0 ? atr * Math.sqrt(barsPerSession * days) : null;
   // Neither history nor a backtest cell, and no ATR either: nothing to size on.
-  if (!useBacktest && !useHistory && horizonAtr == null) return { ...card, levelsBasis: 'fixed' };
-  const priced = move => round2(Math.max(0.05, premiumAtLevel({ level: card.side === 'PE' ? spot - move : spot + move, strike: card.strike, years, iv, side: card.side, days }) ?? entry));
+  if (!useLegacy && !Number.isFinite(horizonAtr)) return { ...card, levelsBasis: 'fixed' };
+  if (!useLegacy && (!useBacktest && !useHistory || true)) {
+    // CTE-ATR sizing on the underlying move, converted to premium for the hold.
+    const slMove = ATR_STOP_MULT * horizonAtr;
+    const t1Move = ATR_TGT1_MULT * horizonAtr;
+    const t2Move = ATR_TGT2_MULT * horizonAtr;
+    const need = level => {
+      const premiumMove = level - entry;
+      const direction = card.side === 'PE' ? -Math.sign(premiumMove) : Math.sign(premiumMove);
+      if (!(delta > 0) || !(spot > 0)) return null;
+      const spotMove = card.side === 'PE' ? -premiumMove / delta : premiumMove / delta;
+      return { level: round2(spot + spotMove), pct: round2((Math.abs(spotMove) / spot) * 100) };
+    };
+    const cteTgt1 = priced(t1Move);
+    // Same honesty as the legacy path: if decay eats the ATR-sized move the
+    // premium never rises, so refuse instead of quoting a dead target.
+    if (!(cteTgt1 > entry * 1.02)) return { ...card, levelsBasis: 'decay-too-heavy', needs: null };
+    return {
+      ...card,
+      sl: priced(slMove),
+      tgt1: cteTgt1,
+      tgt2: priced(t2Move),
+      levelsBasis: 'cte-atr',
+      needs: { sl: need(priced(slMove)), tgt1: need(priced(t1Move)), tgt2: need(priced(t2Move)) },
+      history: null,
+      backtest: null,
+      holdDays: days,
+      deltaUsed: delta,
+    };
+  }
   const slMove = useBacktest ? spot * pair.stopPct / 100 : useHistory ? spot * histAdverse.pct / 100 : ATR_STOP_MULT * horizonAtr;
   const tgt1Move = useBacktest ? spot * pair.targetPct / 100 : useHistory ? spot * histTarget.pct / 100 : ATR_TGT1_MULT * horizonAtr;
   const tgt2Move = useBacktest ? spot * Math.min(pair.targetPct * 2, pair.targetPct + 1) / 100 : useHistory ? spot * histStretch.pct / 100 : ATR_TGT2_MULT * horizonAtr;

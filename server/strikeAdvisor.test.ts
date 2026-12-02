@@ -126,6 +126,7 @@ describe('candidateStrikes', () => {
   });
 
   it('sizes levels from the stock\'s own history when move stats exist, and reports the reach rate', () => {
+    process.env.ADVISOR_LEVEL_BASIS = 'legacy';
     const stats = {
       instrument: 'EQ', entryTimes: ['09:30', '14:30'], holds: [1, 2, 5],
       intraday: {},
@@ -152,9 +153,11 @@ describe('candidateStrikes', () => {
     expect(priced.history.reach.tgt2).toBeLessThan(priced.history.reach.tgt1);
     expect(priced.tgt1).toBeGreaterThan(priced.entry);
     expect(priced.sl).toBeLessThan(priced.entry);
+    delete process.env.ADVISOR_LEVEL_BASIS;
   });
 
   it('sizes from history even when the futures ATR has not warmed up', () => {
+    process.env.ADVISOR_LEVEL_BASIS = 'legacy';
     const stats = {
       instrument: 'EQ', entryTimes: ['09:30'], holds: [1, 2],
       intraday: {},
@@ -177,6 +180,7 @@ describe('candidateStrikes', () => {
     const weekly = adaptiveLevels({ ...card, expiry: '2026-11-23' }, { holdDays: 2, now: Date.parse('2026-11-19T10:32:00+05:30'), moveStats: stats });
     expect(['decay-too-heavy', 'history+decay']).toContain(weekly.levelsBasis);
     expect(weekly.levelsBasis).not.toBe('fixed');
+    delete process.env.ADVISOR_LEVEL_BASIS;
   });
 
   it('refuses to quote a premium target when decay eats an ATR-sized move', () => {
