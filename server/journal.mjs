@@ -142,7 +142,11 @@ export function resolveCard(card, minutes) {
       }
       const bucket = Math.floor(snapshot.t / (5 * 60_000));
       if (pendingBucket && pendingBucket.bucket !== bucket) {
-        const breached = bearish ? pendingBucket.premium >= card.sl : pendingBucket.premium <= card.sl;
+        // Long-option premium maths is direction-INDEPENDENT (owner rule:
+        // buy-only CE/PE): the stop breaches when the premium CLOSES BELOW it
+        // — for CE and PE alike. The old bearish-inverted check marked every
+        // recovering PE card as SL (the historic PE SL-factory).
+        const breached = pendingBucket.premium <= card.sl;
         if (breached) {
           return outcome('sl', { r: -1, mfe, mae, hitAt: pendingBucket.t, minutes: index + 1, computedAt: snapshot.t, slBasis: '5min-close' });
         }
