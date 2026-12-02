@@ -133,6 +133,8 @@ export interface ObservationCard {
   reEntry?: number;
   /** Trade-horizon lane: intraday (0–1D), swing (2–4D), positional (≥1 week). */
   horizon?: 'intraday' | 'swing' | 'positional' | null;
+  /** Combined ORB × CTE verdict: A-SETUP / WATCH / SKIP / WAIT. */
+  setup?: { verdict: string; why: string } | null;
   holdTill?: string | null;
   oiChangePct: number | null;
   gamma?: ObservationGamma | null;

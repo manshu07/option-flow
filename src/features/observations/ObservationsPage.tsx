@@ -513,6 +513,7 @@ export const Card = memo(function Card({ card, spots, futuresTicks, optionTicks 
         <span className={`obs-card__contract ${up ? 'is-up' : 'is-down'}`}>{card.strike}{card.side}{expiry ? ` · ${expiry}` : ''}</span>
         <span className={`obs-card__bias ${up ? 'is-up' : 'is-down'}`}>{up ? 'bullish' : 'bearish'} · {card.reEntry ? 'RE-ENTRY' : card.early ? `EARLY (${card.early})` : Number.isFinite(card.quality) ? `quality ${(card.quality * 100).toFixed(0)}%` : 'quality unavailable'}</span>
         <span className={`obs-card__horizon obs-card__horizon--${card.horizon ?? 'intraday'}${card.horizon && card.horizon !== 'intraday' ? ' obs-card__horizon--lane' : ''}`} title={`Trade horizon: ${card.horizon === 'swing' ? '2–4 day swing hold' : card.horizon === 'positional' ? 'multi-week positional hold' : 'intraday (exit same session)'}`}>{formatHorizon(card)}</span>
+        {card.setup ? <span className={`obs-card__setup obs-card__setup--${card.setup.verdict.replace(/[^A-Z-]/g, '')}`} title={card.setup.why}>{card.setup.verdict}</span> : null}
         {(() => {
           const ivr = card.ivRank;
           if (!ivr || !ivr.enough || typeof ivr.rank !== 'number') return null;

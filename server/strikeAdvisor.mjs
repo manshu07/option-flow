@@ -597,6 +597,27 @@ function futuresAtr(snapshot, symbol, sessionDate, now) {
  * side, chain OI ≥ 5% confirming participation, and the 4% extended-opener
  * rule (wait for a VWAP touch instead of chasing).
  */
+
+// Combined ORB × CTE verdict (owner playbook 2026-12-02): CTE decides the
+// side, ORB decides the moment — surface the combination, not two raw tags.
+export function setupVerdict(cte, orb, bias) {
+  if (!orb) return null;
+  const score = Number(cte?.score ?? 0);
+  const cteDir = String(cte?.dir ?? '');
+  const bullish = bias !== 'bearish';
+  const aligned = !cteDir || cteDir === 'neutral' ? null : (cteDir === 'bullish') === bullish;
+  const orbOk = orb.qualifies === true;
+  if (orbOk && aligned === true && score >= 12) return { verdict: 'A-SETUP', why: `ORB ✓ + CTE ${score}/36 aligned` };
+  if (orbOk && aligned === false) return { verdict: 'SKIP', why: `ORB broke but CTE says ${cteDir} — fighting the trend` };
+  if (orbOk && aligned === null) return { verdict: 'WATCH', why: `ORB ✓ but CTE still warming (${score}/36)` };
+  if (orbOk) return { verdict: 'WATCH', why: `ORB ✓ but CTE weak (${score}/36 < 12)` };
+  const label = String(orb.label || '');
+  if (label.includes('extended')) return { verdict: 'WAIT', why: 'extended opener — wait for the VWAP touch' };
+  if (label.includes('OI')) return { verdict: 'WAIT', why: 'broke the range but OI confirm pending' };
+  if (label.includes('no breakout')) return { verdict: 'WAIT', why: 'inside the opening range — wait for the break' };
+  return { verdict: 'WAIT', why: 'ORB pending' };
+}
+
 export function orbStrategy(snapshot, card, now) {
   if (!snapshot || !Array.isArray(snapshot.months)) return null;
   const month = snapshot.months[0];
@@ -971,7 +992,9 @@ async function enrichWithFuturesAtr(cards, { readFuturesSnapshot, sessionDate, n
       const fullCte = typeof cteFullForCard === 'function'
         ? cteFullForCard(process.cwd() + '/server/data/dhan', process.cwd(), { symbol: card.symbol, session: sessionDate, bias: card.bias, now })
         : null;
-      return adaptiveLevels({ ...card, atr: futuresAtr(snapshot, card.symbol, sessionDate, now), strategy: orbStrategy(snapshot, card, now), cte: fullCte ?? cteForCard(snapshot, { session: sessionDate, bias: card.bias }) }, { now, moveStats: loadMoveStats(MOVE_STATS_DIR, card.symbol), levelGrid: loadLevelGrid(LEVEL_GRID_DIR, card.symbol) });
+      const orb = orbStrategy(snapshot, card, now);
+    const cte = fullCte ?? cteForCard(snapshot, { session: sessionDate, bias: card.bias });
+    return adaptiveLevels({ ...card, atr: futuresAtr(snapshot, card.symbol, sessionDate, now), strategy: orb, cte, setup: setupVerdict(cte, orb, card.bias) }, { now, moveStats: loadMoveStats(MOVE_STATS_DIR, card.symbol), levelGrid: loadLevelGrid(LEVEL_GRID_DIR, card.symbol) });
     } catch (error) {
       log(`advisor ATR unavailable for ${card.symbol}: ${String(error?.message || error)}`);
       return card;
