@@ -188,9 +188,41 @@ export default function PulsePage({ tabs, onOpenBoard }: { tabs?: ReactNode; onO
       {!data || !flow ? (
         <div className="pulse-error">Reading NIFTY option chain for pulse… (first build takes a moment)</div>
       ) : (
-        <FlowBoard flow={flow} settings={{ named: settings.named, lines: settings.lines }} layout={layout}
-          status={<span style={{ fontSize: 12, color: 'var(--mf-dim, #888)' }}>Option Pulse · NIFTY {data.expiry} · premium % change per contract</span>} />
+        <>
+          <div className="pulse-strip">
+            {stripCards(data).map(card => (
+              <div key={card.label} className={`pulse-card is-${card.tone ?? 'flat'}`}>
+                <span className="pulse-card__label">{card.label}</span>
+                <span className="pulse-card__value">{card.value}</span>
+                <span className="pulse-card__sub">{card.sub}</span>
+              </div>
+            ))}
+          </div>
+          <FlowBoard flow={flow} settings={{ named: settings.named, lines: settings.lines }} layout={layout}
+            status={<span style={{ fontSize: 12, color: 'var(--mf-dim, #888)' }}>Option Pulse · NIFTY {data.expiry} · premium % change per contract</span>} />
+        </>
       )}
     </div>
   );
+}
+
+type StripCard = { label: string; value: string; sub: string; tone?: 'up' | 'down' | 'flat' };
+const fmtInt = (v: number | null) => (v == null ? '—' : v.toLocaleString('en-IN'));
+const fmtPct = (v: number | null | undefined, digits = 2) => (v == null || !Number.isFinite(v) ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(digits)}%`);
+
+/** The chain-intent strip above the board: one honest read per card. */
+function stripCards(data: PulseData): StripCard[] {
+  const biasTone: StripCard['tone'] = data.bias > 0 ? 'up' : data.bias < 0 ? 'down' : 'flat';
+  return [
+    { label: 'BIAS', value: data.bias > 0 ? 'BULLISH' : data.bias < 0 ? 'BEARISH' : 'NEUTRAL', sub: `score ${data.bias >= 0 ? '+' : ''}${data.bias}`, tone: biasTone },
+    { label: 'PUT / CALL RATIO', value: data.pcr == null ? '—' : data.pcr.toFixed(2), sub: 'put OI / call OI', tone: data.pcr == null ? 'flat' : data.pcr >= 1 ? 'up' : 'down' },
+    { label: 'MAX PAIN', value: fmtInt(data.maxPain), sub: 'least writer loss' },
+    { label: 'PUT WALL', value: fmtInt(data.putWall), sub: 'support', tone: data.putWall != null ? 'up' : 'flat' },
+    { label: 'CALL WALL', value: fmtInt(data.callWall), sub: 'resistance', tone: data.callWall != null ? 'down' : 'flat' },
+    { label: 'ATM STRIKE', value: fmtInt(data.atmStrike), sub: data.expiry },
+    { label: 'ATM STRADDLE', value: data.straddle == null ? '—' : data.straddle.toFixed(2), sub: 'premium decay meter' },
+    { label: 'CALL OI CHANGE', value: fmtPct(data.callOiChangeAvg), sub: 'today, weighted', tone: data.callOiChangeAvg != null && data.callOiChangeAvg < 0 ? 'down' : 'flat' },
+    { label: 'PUT OI CHANGE', value: fmtPct(data.putOiChangeAvg), sub: 'today, weighted', tone: data.putOiChangeAvg != null && data.putOiChangeAvg > 0 ? 'up' : 'flat' },
+    { label: 'UP / DOWN', value: `${data.upCount} / ${data.downCount}`, sub: `of ${data.total} contracts`, tone: data.upCount > data.downCount ? 'up' : data.downCount > data.upCount ? 'down' : 'flat' },
+  ];
 }
