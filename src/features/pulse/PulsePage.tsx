@@ -144,7 +144,10 @@ export default function PulsePage({ tabs, onOpenBoard }: { tabs?: ReactNode; onO
   const flow = useMemo(() => (data ? buildPulseFlow(data) : null), [data]);
   // The rich diagram layout: big featured cards + hover popup, exactly like
   // Order Flow. FlowBoard owns the focus provider, so it renders here.
-  const layout: 'desktop' = 'desktop';
+  // 'diagram' is the rich Order Flow layout: big featured cards in the RIGHT
+  // column + hover popup. Never derive it from viewport width — a width-based
+  // choice flips when DevTools open/close (2026-12-02 incident).
+  const layout: 'diagram' = 'diagram';
   // No page scroll, same as Order Flow / Option Board: the hook sizes the
   // page root to exactly the room the dashboard scroller has, and the fitted
   // root (data-fit) keeps the board inside the window instead of over-talling
