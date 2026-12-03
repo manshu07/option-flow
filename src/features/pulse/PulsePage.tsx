@@ -57,7 +57,13 @@ function buildPulseFlow(data: PulseData): MarketFlow {
       from: candles[0]?.at ?? null, to: (candles.at(-1)?.at ?? Date.now()) + 60_000,
       buildUp: futuresBuildUp(c.ltp - (c.path[0]?.ltp ?? c.ltp), c.oi - oiFrom),
     };
-    const sector = c.side === 'PE' ? (c.strike > (data.spot ?? c.strike) ? 'PE-deep' : 'PE-otm') : (c.strike < (data.spot ?? c.strike) ? 'CE-deep' : 'CE-otm');
+    // Six moneyness buckets (owner 2026-12-03): Deep ITM / ATM / OTM × CE/PE.
+    // ITM/OTM from the strike's distance from spot; ATM = within ±1%.
+    const pctDiff = data.spot ? ((c.strike - data.spot) / data.spot) * 100 : 0;
+    const band = Math.abs(pctDiff) <= 1 ? 'atm' : (c.side === 'CE' ? pctDiff < 0 : pctDiff > 0) ? (Math.abs(pctDiff) >= 2 ? 'deep' : null) : null;
+    const sector = band === null
+      ? (c.side === 'CE' ? (pctDiff < 0 ? 'CE-deep' : 'CE-otm') : (pctDiff > 0 ? 'PE-deep' : 'PE-otm'))
+      : `${c.side}-${band}`;
     // Popup parity with Order Flow: the S/R pair is the contract's own
     // premium session extremes (the spot OI walls are on the UNDERLYING
     // ladder, not on this premium chart — drawing them put the lines
