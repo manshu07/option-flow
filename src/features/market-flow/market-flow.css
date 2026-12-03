@@ -660,7 +660,11 @@
 .mf-dgcard__levels > span { display: grid; min-width: 0; }
 .mf-dgcard__levels i { font-style: normal; font-size: 10px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-muted); }
 .mf-dgcard__levels b { font-size: 11.5px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mf-dgcard__chart { display: block; align-self: stretch; border-radius: 6px; background: color-mix(in srgb, var(--surface-raised) 70%, transparent); }
+/* A long capture-gaps note must never widen this auto grid column and squeeze
+   the price column (Pulse premium paths carry 13+ gaps) — keep the chart at
+   its computed width and let the note ellipsize inside it. */
+.mf-dgcard__chart { display: block; align-self: stretch; border-radius: 6px; background: color-mix(in srgb, var(--surface-raised) 70%, transparent); min-width: 0; max-width: 100%; overflow: hidden; }
+.mf-dgcard__chart .mf-candles__wrap { max-width: 100%; }
 .mf-range { position: relative; display: block; height: 5px; border-radius: 3px; background: linear-gradient(90deg, color-mix(in srgb, var(--dash-put, var(--flow-up)) 60%, transparent), color-mix(in srgb, var(--line-strong) 60%, transparent) 50%, color-mix(in srgb, var(--dash-call, var(--flow-down)) 60%, transparent)); }
 .mf-range.is-empty { background: transparent; }
 .mf-range__zone { position: absolute; top: -2px; height: 9px; border-radius: 2px; background: color-mix(in srgb, var(--text) 22%, transparent); }
