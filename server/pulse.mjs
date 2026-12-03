@@ -25,10 +25,14 @@ function ingestFile(st, file) {
   for (const row of rows) {
     const strike = Number(row[0]); const side = Number(row[1]);
     const ltp = Number(row[2]); const oi = Number(row[3]); const volume = Number(row[4]) || 0;
+    // row[9] is the captured IV in PERCENT (deep legs can read 50+; sane band
+    // matches optionIv's accepted feed-IV range).
+    const ivRaw = Number(row[9]);
+    const iv = Number.isFinite(ivRaw) && ivRaw >= 5 && ivRaw <= 150 ? ivRaw : null;
     if (!Number.isFinite(strike) || !Number.isFinite(ltp) || ltp <= 0) continue;
     const key = `${strike}|${side}`;
     if (!st.legs.has(key)) st.legs.set(key, { strike, side: side === 1 ? 'PE' : 'CE', samples: [] });
-    st.legs.get(key).samples.push({ t: Number.isFinite(t) ? t : null, hhmm, ltp, oi, volume });
+    st.legs.get(key).samples.push({ t: Number.isFinite(t) ? t : null, hhmm, ltp, oi, volume, iv });
   }
   st.meta = { spot: (Number(item.sp) || st.meta?.spot) ?? null, prevClose: (Number(item.pc) || st.meta?.prevClose) ?? null, expiry: String(item.e ?? st.meta?.expiry ?? ''), lastT: t || st.meta?.lastT || null };
   return true;
@@ -78,6 +82,23 @@ function aggregate(st) {
   const callOiChange = ce.length ? ce.reduce((sum, c) => sum + (c.oiChangePct ?? 0), 0) / ce.length : 0;
   const putOiChange = pe.length ? pe.reduce((sum, p) => sum + (p.oiChangePct ?? 0), 0) / pe.length : 0;
 
+  // ATM IV (owner 2026-12-03): mean of the ATM CE/PE legs' latest captured IV
+  // (%), with the day's first reading as the change baseline. The raw legs
+  // carry per-sample IV; the aggregated contracts do not.
+  const atmCeRaw = atmStrike != null ? st.legs.get(`${atmStrike}|0`) ?? null : null;
+  const atmPeRaw = atmStrike != null ? st.legs.get(`${atmStrike}|1`) ?? null : null;
+  const legIv = (leg, pick) => {
+    if (!leg) return null;
+    const vals = leg.samples.map(s => s.iv).filter(v => Number.isFinite(v));
+    if (!vals.length) return null;
+    return pick === 'first' ? vals[0] : vals[vals.length - 1];
+  };
+  const atmIvNow = [legIv(atmCeRaw, 'last'), legIv(atmPeRaw, 'last')].filter(v => Number.isFinite(v));
+  const atmIvBase = [legIv(atmCeRaw, 'first'), legIv(atmPeRaw, 'first')].filter(v => Number.isFinite(v));
+  const mean = list => (list.length ? +(list.reduce((sum, v) => sum + v, 0) / list.length).toFixed(2) : null);
+  const iv = mean(atmIvNow);
+  const ivBase = mean(atmIvBase);
+
   // Moneyness buckets: CE ITM = strike below spot, PE ITM = strike above spot.
   const step = strikesSet.length > 1
     ? Math.max(1, strikesSet.reduce((sum, k, i) => (i ? sum + (strikesSet[i] - strikesSet[i - 1]) : 0), 0) / (strikesSet.length - 1))
@@ -116,6 +137,7 @@ function aggregate(st) {
   return {
     date: st.date, underlying: st.underlying, expiry: meta.expiry ?? '', spot, prevClose: meta.prevClose ?? null,
     pcr, maxPain, putWall, callWall, straddle,
+    iv, ivChange: iv != null && ivBase != null ? +(iv - ivBase).toFixed(2) : null,
     callOiChangeAvg: +callOiChange.toFixed(1), putOiChangeAvg: +putOiChange.toFixed(1),
     bias, buckets, atmStrike,
     upCount: contracts.filter(c => c.changePct > 0).length,

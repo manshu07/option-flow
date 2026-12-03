@@ -20,6 +20,7 @@ interface PulseData {
   date: string; underlying: string; expiry: string; spot: number | null; prevClose: number | null;
   pcr: number | null; maxPain: number | null; putWall: number | null; callWall: number | null;
   straddle: number | null; callOiChangeAvg: number; putOiChangeAvg: number;
+  iv: number | null; ivChange: number | null;
   bias: number; buckets: Record<string, number | null>; atmStrike: number | null;
   upCount: number; downCount: number; total: number;
   contracts: PulseContract[]; gainers: PulseContract[]; decliners: PulseContract[];
@@ -221,6 +222,7 @@ function stripCards(data: PulseData): StripCard[] {
     { label: 'CALL WALL', value: fmtInt(data.callWall), sub: 'resistance', tone: data.callWall != null ? 'down' : 'flat' },
     { label: 'ATM STRIKE', value: fmtInt(data.atmStrike), sub: data.expiry },
     { label: 'ATM STRADDLE', value: data.straddle == null ? '—' : data.straddle.toFixed(2), sub: 'premium decay meter' },
+    { label: 'ATM IV', value: data.iv == null ? '—' : `${data.iv.toFixed(2)}%`, sub: data.ivChange == null ? 'captured chain' : `${data.ivChange >= 0 ? '+' : ''}${data.ivChange.toFixed(2)} pts today`, tone: data.ivChange != null && data.ivChange > 0 ? 'down' : data.ivChange < 0 ? 'up' : 'flat' },
     { label: 'CALL OI CHANGE', value: fmtPct(data.callOiChangeAvg), sub: 'today, weighted', tone: data.callOiChangeAvg != null && data.callOiChangeAvg < 0 ? 'down' : 'flat' },
     { label: 'PUT OI CHANGE', value: fmtPct(data.putOiChangeAvg), sub: 'today, weighted', tone: data.putOiChangeAvg != null && data.putOiChangeAvg > 0 ? 'up' : 'flat' },
     { label: 'UP / DOWN', value: `${data.upCount} / ${data.downCount}`, sub: `of ${data.total} contracts`, tone: data.upCount > data.downCount ? 'up' : data.downCount > data.upCount ? 'down' : 'flat' },
