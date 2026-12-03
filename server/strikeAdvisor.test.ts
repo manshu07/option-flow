@@ -142,7 +142,7 @@ describe('candidateStrikes', () => {
       expiry: '2026-12-29', at: Date.parse('2026-11-18T10:00:00+05:30'),
       atr: { value: 3.4, barMinutes: 15, state: 'normal' },
     };
-    const priced = adaptiveLevels(card, { holdDays: 2, now: Date.parse('2026-11-18T15:30:00+05:30'), moveStats: stats });
+    const priced = adaptiveLevels(card, { holdDays: 2, now: Date.parse('2026-11-18T15:30:00+05:30'), moveStats: stats, futCloses: [] });
     expect(priced.levelsBasis).toBe('history+decay');
     expect(priced.history.instrument).toBe('EQ');
     expect(priced.history.samples).toBe(713);
@@ -171,7 +171,7 @@ describe('candidateStrikes', () => {
       expiry: '2026-12-29', at: Date.parse('2026-11-19T10:32:00+05:30'), date: '2026-11-19',
       atr: null, // "futures line warming up…"
     };
-    const priced = adaptiveLevels(card, { holdDays: 2, now: Date.parse('2026-11-19T10:32:00+05:30'), moveStats: stats });
+    const priced = adaptiveLevels(card, { holdDays: 2, now: Date.parse('2026-11-19T10:32:00+05:30'), moveStats: stats, futCloses: [] });
     expect(priced.levelsBasis).toBe('history+decay');
     expect(priced.needs?.tgt1?.level).toBeGreaterThan(126.89);
     expect(Number.isFinite(priced.tgt1)).toBe(true);

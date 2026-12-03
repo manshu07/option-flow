@@ -49,12 +49,12 @@ describe('fib+decay level basis (owner 2026-12-03)', () => {
   });
 
   it('falls back to cte-atr when no swing history exists', () => {
-    const out = adaptiveLevels(card(), { moveStats: null, now: Date.parse('2026-12-03T09:30:00+05:30') });
+    const out = adaptiveLevels(card(), { moveStats: null, futCloses: [], now: Date.parse('2026-12-03T09:30:00+05:30') });
     expect(out.levelsBasis).toBe('cte-atr');
   });
 
   it('needs.sl now sits on the ADVERSE side of spot for a CE (ENRIN sign bug)', () => {
-    const out = adaptiveLevels(card(), { moveStats: null, now: Date.parse('2026-12-03T09:30:00+05:30') });
+    const out = adaptiveLevels(card(), { moveStats: null, futCloses: [], now: Date.parse('2026-12-03T09:30:00+05:30') });
     expect(out.levelsBasis).toBe('cte-atr');
     expect(out.needs.sl.level).toBeLessThan(out.spot);
     expect(out.needs.tgt1.level).toBeGreaterThan(out.spot);

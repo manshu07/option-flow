@@ -18,6 +18,23 @@ import { cteForCard } from './cte.mjs';
 
 const MOVE_STATS_DIR = join(dirname(fileURLToPath(import.meta.url)), 'data', 'move-stats');
 const LEVEL_GRID_DIR = join(dirname(fileURLToPath(import.meta.url)), 'data', 'level-grid');
+const FUT_DAILY_DIR = join(dirname(fileURLToPath(import.meta.url)), 'data', 'fut-daily');
+// Last ~10 daily FUT closes for the fib swing — the official bhavcopy store.
+// moveStats.recentCloses is rarely populated, so the fib basis reads the same
+// official history the FUT stats are built from.
+const futSwingCloses = symbol => {
+  try {
+    const rows = JSON.parse(readFileSync(join(FUT_DAILY_DIR, `${symbol}.json`), 'utf8'))?.rows ?? [];
+    const seen = new Set();
+    const closes = [];
+    for (const r of rows) {
+      if (!Number.isFinite(r?.close) || r.close <= 0 || seen.has(r.date)) continue;
+      seen.add(r.date);
+      closes.push(r.close);
+    }
+    return closes.slice(-10);
+  } catch { return []; }
+};
 const IST_OFFSET = 19_800_000;
 const hhmmIst = at => { const d = new Date(at + IST_OFFSET); return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };
 
@@ -814,7 +831,7 @@ function indexPercentileFallback(card, opts, entry) {
   return null;
 }
 
-function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOLD_DAYS) || 2, now = Date.now(), moveStats = null, levelGrid = null, policy = process.env.ADVISOR_LEVEL_POLICY || 'achievable' } = {}) {
+function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOLD_DAYS) || 2, now = Date.now(), moveStats = null, levelGrid = null, policy = process.env.ADVISOR_LEVEL_POLICY || 'achievable', futCloses = null } = {}) {
   const atr = card?.atr?.value;
   const entry = card?.entry;
   // Only the premium is mandatory. History and the path backtest size levels
@@ -872,8 +889,43 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
   const barMinutes = Number(card?.atr?.barMinutes) || 15;
   const barsPerSession = Math.max(1, 375 / barMinutes);
   const horizonAtr = Number.isFinite(atr) && atr > 0 ? atr * Math.sqrt(barsPerSession * days) : null;
-  // Neither history nor a backtest cell, and no ATR either: nothing to size on.
-  if (!useLegacy && !Number.isFinite(horizonAtr)) return { ...card, levelsBasis: 'fixed' };
+  // Fibonacci basis (owner 2026-12-03, "sabhi me" + "update open cards SL/Tgt
+  // based on fib only"): targets sit at Fibonacci EXTENSIONS of the recent
+  // spot swing (last ~10 daily FUT closes + today), SL at the 38.2%
+  // retracement. Premium is repriced at the exact fib spot level (BS, net of
+  // the hold's decay); every required level is a price the chart prints.
+  // Every priced branch (cte-atr, backtest, history, ATR) uses fib for BOTH
+  // SL and targets when the swing exists; without a swing the branch's own
+  // sizing stands. Works even when the futures ATR has not warmed.
+  const FIB_RATIOS = [1.272, 1.618, 2, 2.618];
+  const fibPair = (() => {
+    const fromStats = Array.isArray(moveStats?.recentCloses) && moveStats.recentCloses.length >= 5;
+    const source = fromStats ? moveStats.recentCloses : Array.isArray(futCloses) ? futCloses : futSwingCloses(card.symbol);
+    const closes = source.filter(c => Number.isFinite(c) && c > 0);
+    const window = [...closes.slice(-10), spot].filter(c => Number.isFinite(c) && c > 0);
+    if (window.length < 5) return null;
+    const hi = Math.max(...window);
+    const lo = Math.min(...window);
+    if (!(hi > lo)) return null;
+    const level = r => (card.side === 'CE' ? lo + (hi - lo) * r : hi - (hi - lo) * r);
+    const payable = FIB_RATIOS
+      .map(r => ({ ratio: r, level: level(r), premium: premiumAtLevel({ level: level(r), strike: card.strike, years, iv, side: card.side, days }) }))
+      .filter(l => Number.isFinite(l.premium) && l.premium > entry * 1.02
+        && (card.side === 'CE' ? l.level > spot * 1.005 : l.level < spot * 0.995));
+    if (payable.length < 2) return null;
+    // SL = 38.2% fib retracement on the adverse side, floored at the swing
+    // extreme, BS-priced — never a stop at/above the entry premium.
+    const slLevel = card.side === 'CE'
+      ? Math.max(lo, spot - 0.382 * (hi - lo))
+      : Math.min(hi, spot + 0.382 * (hi - lo));
+    const slRaw = premiumAtLevel({ level: slLevel, strike: card.strike, years, iv, side: card.side, days });
+    const slPremium = Number.isFinite(slRaw) ? round2(Math.min(slRaw, entry * 0.85)) : null;
+    return { swingLow: round2(lo), swingHigh: round2(hi), t1: payable[0], t2: payable[1], slLevel, slPremium };
+  })();
+  // Neither history nor a backtest cell, no ATR, and no fib swing either:
+  // nothing to size on.
+  if (!useLegacy && !Number.isFinite(horizonAtr) && !fibPair) return { ...card, levelsBasis: 'fixed' };
+  const fibNeeds = level => ({ level: round2(level), pct: round2((Math.abs(level - spot) / spot) * 100) });
   if (!useLegacy && (!useBacktest && !useHistory || true)) {
     // CTE-ATR sizing on the underlying move, converted to premium for the hold.
     const slMove = ATR_STOP_MULT * horizonAtr;
@@ -886,47 +938,26 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
       const spotMove = card.side === 'PE' ? -premiumMove / delta : premiumMove / delta;
       return { level: round2(spot + spotMove), pct: round2((Math.abs(spotMove) / spot) * 100) };
     };
-    const cteTgt1 = priced(t1Move);
-    // Same honesty as the legacy path: if decay eats the ATR-sized move the
-    // premium never rises, so refuse instead of quoting a dead target.
-    if (!(cteTgt1 > entry * 1.02)) return { ...card, levelsBasis: 'decay-too-heavy', needs: null };
-    // Fibonacci basis (owner 2026-12-03): targets sit at Fibonacci EXTENSIONS
-    // of the recent spot swing (last ~10 sessions + today), so a target is a
-    // real structural level — not an ATR multiple. Premium is repriced at the
-    // exact fib spot level (BS, net of the hold's decay); the required spot is
-    // a price the chart actually prints. SL stays CTE-ATR (volatility stop).
-    const FIB_RATIOS = [1.272, 1.618, 2, 2.618];
-    const fib = (() => {
-      const closes = Array.isArray(moveStats?.recentCloses) ? moveStats.recentCloses.filter(c => Number.isFinite(c) && c > 0) : [];
-      const window = [...closes.slice(-10), spot].filter(c => Number.isFinite(c) && c > 0);
-      if (window.length < 5) return null;
-      const hi = Math.max(...window);
-      const lo = Math.min(...window);
-      if (!(hi > lo)) return null;
-      const level = r => (card.side === 'CE' ? lo + (hi - lo) * r : hi - (hi - lo) * r);
-      const payable = FIB_RATIOS
-        .map(r => ({ ratio: r, level: level(r), premium: premiumAtLevel({ level: level(r), strike: card.strike, years, iv, side: card.side, days }) }))
-        .filter(l => Number.isFinite(l.premium) && l.premium > entry * 1.02
-          && (card.side === 'CE' ? l.level > spot * 1.005 : l.level < spot * 0.995));
-      return payable.length >= 2 ? { swingLow: round2(lo), swingHigh: round2(hi), t1: payable[0], t2: payable[1] } : null;
-    })();
-    const fibPct = level => round2((Math.abs(level - spot) / spot) * 100);
+    const fib = fibPair;
+    // fib SL: 38.2% retracement premium; ATR stop only when the ATR warmed.
+    const fibSl = fib?.slPremium != null ? fib.slPremium : Number.isFinite(horizonAtr) ? priced(-slMove) : null;
     if (fib) {
       return {
         ...card,
-        sl: priced(-slMove),
+        sl: fibSl,
         tgt1: round2(fib.t1.premium),
         tgt2: round2(fib.t2.premium),
         levelsBasis: 'fib+decay',
         fib: {
           swingLow: fib.swingLow, swingHigh: fib.swingHigh,
+          slLevel: round2(fib.slLevel),
           tgt1Ratio: fib.t1.ratio, tgt2Ratio: fib.t2.ratio,
           tgt1Spot: round2(fib.t1.level), tgt2Spot: round2(fib.t2.level),
         },
         needs: {
-          sl: need(priced(-slMove)),
-          tgt1: { level: round2(fib.t1.level), pct: fibPct(fib.t1.level) },
-          tgt2: { level: round2(fib.t2.level), pct: fibPct(fib.t2.level) },
+          sl: fib.slLevel != null ? fibNeeds(fib.slLevel) : null,
+          tgt1: fibNeeds(fib.t1.level),
+          tgt2: fibNeeds(fib.t2.level),
         },
         history: null,
         backtest: null,
@@ -934,6 +965,10 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
         deltaUsed: delta,
       };
     }
+    const cteTgt1 = priced(t1Move);
+    // Same honesty as the legacy path: if decay eats the ATR-sized move the
+    // premium never rises, so refuse instead of quoting a dead target.
+    if (!(cteTgt1 > entry * 1.02)) return { ...card, levelsBasis: 'decay-too-heavy', needs: null };
     return {
       ...card,
       // Long-option premium maths (direction-independent): adverse = premium
@@ -969,12 +1004,21 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
   if (!(tgt1 > entry)) {
     return { ...card, levelsBasis: 'decay-too-heavy', holdDays: days, thetaDay: round2(g.thetaDay), needs: null };
   }
+  const outTgt1 = fibPair ? round2(fibPair.t1.premium) : tgt1;
+  const outTgt2 = fibPair ? round2(fibPair.t2.premium) : priced(tgt2Move);
+  const outSl = fibPair?.slPremium != null ? fibPair.slPremium : priced(-slMove);
   return {
     ...card,
-    sl: priced(-slMove),
-    tgt1,
-    tgt2: priced(tgt2Move),
-    levelsBasis: useBacktest ? 'backtest+decay' : useHistory ? 'history+decay' : 'ATR+decay',
+    sl: outSl,
+    tgt1: outTgt1,
+    tgt2: outTgt2,
+    fib: fibPair ? {
+      swingLow: fibPair.swingLow, swingHigh: fibPair.swingHigh,
+      slLevel: round2(fibPair.slLevel),
+      tgt1Ratio: fibPair.t1.ratio, tgt2Ratio: fibPair.t2.ratio,
+      tgt1Spot: round2(fibPair.t1.level), tgt2Spot: round2(fibPair.t2.level),
+    } : undefined,
+    levelsBasis: fibPair ? 'fib+decay' : useBacktest ? 'backtest+decay' : useHistory ? 'history+decay' : 'ATR+decay',
     // A card sized on a multi-session move is a swing, and the journal keeps
     // grading it until this date instead of leaving it open after day one.
     // Horizon is its own lane (owner 2026-12-01: "all kind of trade dekhne
@@ -1047,14 +1091,14 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
     deltaUsed: round2(Math.abs(delta)),
     horizonAtr: round2(horizonAtr),
     needs: {
-      sl: needs.sl && { level: round2(needs.sl.level), pct: round2(needs.sl.pct) },
-      tgt1: needs.tgt1 && { level: round2(needs.tgt1.level), pct: round2(needs.tgt1.pct) },
-      tgt2: needs.tgt2 && { level: round2(needs.tgt2.level), pct: round2(needs.tgt2.pct) },
+      sl: fibPair?.slLevel != null ? fibNeeds(fibPair.slLevel) : needs.sl && { level: round2(needs.sl.level), pct: round2(needs.sl.pct) },
+      tgt1: fibPair ? fibNeeds(fibPair.t1.level) : needs.tgt1 && { level: round2(needs.tgt1.level), pct: round2(needs.tgt1.pct) },
+      tgt2: fibPair ? fibNeeds(fibPair.t2.level) : needs.tgt2 && { level: round2(needs.tgt2.level), pct: round2(needs.tgt2.pct) },
     },
     // What the chosen premium targets imply, decay included — the honest check
     // that the target is reachable at all.
     requiredMovePct: (() => {
-      const level = spotForPremium({ target: tgt1, spot, strike: card.strike, years, iv, side: card.side, days });
+      const level = spotForPremium({ target: outTgt1, spot, strike: card.strike, years, iv, side: card.side, days });
       return level == null || !(spot > 0) ? null : round2((Math.abs(level - spot) / spot) * 100);
     })(),
   };
