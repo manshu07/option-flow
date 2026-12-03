@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
+import { PageBar } from '@/components/chrome/PageBar';
+import { ThemeToggle } from '@/components/chrome/ThemeToggle';
+import { applyTheme } from '@/lib/applyTheme';
 import { FlowBoard } from '../market-flow/FlowBoard.tsx';
 import type { FlowCheck, FlowCandle, FlowLevel, FlowSector, FlowSettings, FlowStock, FlowBucket, MarketFlow } from '../market-flow/marketFlowModel.ts';
 import { futuresBuildUp } from '../options-scanner/futuresModel';
@@ -141,9 +144,20 @@ export default function PulsePage({ tabs, onOpenBoard }: { tabs?: ReactNode; onO
   // Order Flow. FlowBoard owns the focus provider, so it renders here.
   const layout: 'desktop' = 'desktop';
 
+  // Reference page chrome, identical to Order Flow / Option Board (rulebook 5):
+  // ui-flow oi-design root + PageBar carrying the shared tabs + ThemeToggle.
+  const bar = (
+    <>
+      {tabs}
+      <span className="ui-flow-spacer" aria-hidden="true" />
+      <ThemeToggle onChange={theme => applyTheme(theme)} size="md" className="ui-flow-theme" />
+    </>
+  );
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 60px)' }}>
-      <div className="pagebar-row">{tabs}</div>
+    <div className="ui-flow oi-design ui-pulse" data-window="day" data-layout={layout}>
+      <h1 className="is-visually-hidden">Option Pulse</h1>
+      <PageBar current="Pulse" crumbs={false} className="oi-design ui-flow-pagebar">{bar}</PageBar>
       {error ? <div className="pulse-error">Pulse data unavailable — {error}</div> : null}
       {!data || !flow ? (
         <div className="pulse-error">Reading NIFTY option chain for pulse… (first build takes a moment)</div>

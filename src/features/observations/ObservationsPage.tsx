@@ -751,8 +751,9 @@ export function ObservationsPage({ tabs }: { tabs?: ReactNode }) {
     </>
   );
   return (
-    <div className="observations">
-      <PageBar current="Observations" crumbs={false} className="ui-flow-pagebar">{bar}</PageBar>
+    <div className="ui-flow oi-design observations" data-window="day">
+      <h1 className="is-visually-hidden">Observations</h1>
+      <PageBar current="Observations" crumbs={false} className="oi-design ui-flow-pagebar">{bar}</PageBar>
       <IndexStrip spots={spots} futuresTicks={futuresTicks} asOf={asOf} failed={spotFailed} />
       <div className="observations__status mf-status" role="status" aria-live="polite">
         {failed
