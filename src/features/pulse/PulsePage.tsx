@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { FlowBoard } from '../market-flow/FlowBoard.tsx';
-import type { FlowCheck, FlowCandle, FlowSector, FlowSettings, FlowStock, FlowBucket, MarketFlow } from '../market-flow/marketFlowModel.ts';
+import type { FlowCheck, FlowCandle, FlowLevel, FlowSector, FlowSettings, FlowStock, FlowBucket, MarketFlow } from '../market-flow/marketFlowModel.ts';
 import { futuresBuildUp } from '../options-scanner/futuresModel';
 
 interface PulsePathPoint { t: string; pct: number; ltp: number }
@@ -33,6 +33,12 @@ function epochOf(date: string, hhmm: string): number {
 /** Map Pulse contracts into the board's own MarketFlow shape so FlowDiagram
  *  renders the option-chain premium paths exactly like the futures board. */
 function buildPulseFlow(data: PulseData): MarketFlow {
+  const strikesSet = [...new Set(data.contracts.map(c => c.strike))].sort((a, b) => a - b);
+  const chainProfile = strikesSet.map(strike => {
+    const call = data.contracts.find(x => x.strike === strike && x.side === 'CE');
+    const put = data.contracts.find(x => x.strike === strike && x.side === 'PE');
+    return { strike, call: call?.oi ?? 0, put: put?.oi ?? 0 };
+  });
   const stocks: FlowStock[] = [];
   for (const c of data.contracts) {
     const side: FlowStock['side'] = c.changePct > FLOOR_PCT ? 'bullish' : c.changePct < -FLOOR_PCT ? 'bearish' : null;
@@ -46,6 +52,12 @@ function buildPulseFlow(data: PulseData): MarketFlow {
       buildUp: futuresBuildUp(c.ltp - (c.path[0]?.ltp ?? c.ltp), c.oi - oiFrom),
     };
     const sector = c.side === 'PE' ? (c.strike > (data.spot ?? c.strike) ? 'PE-deep' : 'PE-otm') : (c.strike < (data.spot ?? c.strike) ? 'CE-deep' : 'CE-otm');
+    const support: FlowLevel | null = data.putWall != null
+      ? { strike: data.putWall, oi: 1, oiChange: null, distancePct: data.spot ? +(((data.putWall / data.spot) - 1) * 100).toFixed(2) : 0 }
+      : null;
+    const resistance: FlowLevel | null = data.callWall != null
+      ? { strike: data.callWall, oi: 1, oiChange: null, distancePct: data.spot ? +(((data.callWall / data.spot) - 1) * 100).toFixed(2) : 0 }
+      : null;
     const checks: FlowCheck[] = [
       { id: 'fresh', label: 'Fresh', pass: true, note: '' },
       { id: 'spot', label: 'Spot', pass: true, note: '' },
@@ -63,8 +75,8 @@ function buildPulseFlow(data: PulseData): MarketFlow {
       changePct: c.changePct, source: 'futures', oiChangePct: c.oiChangePct,
       buildUp: fut.buildUp, side,
       options: { putOi: c.side === 'PE' ? c.oi : 0, callOi: c.side === 'CE' ? c.oi : 0, putOiAdded: null, callOiAdded: null, pcr: null },
-      support: null, support2: null, resistance: null, resistance2: null, zone: null,
-      profile: [], zoneNote: 'Pulse — premium path per contract', checks,
+      support, support2: null, resistance, resistance2: null, zone: null,
+      profile: chainProfile, zoneNote: 'Pulse — premium path per contract', checks,
       strength: 0, rank: null, candles,
     });
   }
@@ -125,9 +137,9 @@ export default function PulsePage({ tabs, onOpenBoard }: { tabs?: ReactNode; onO
 
   const settings: FlowSettings = useMemo(() => ({ window: 'day', scope: 'all', floorPct: FLOOR_PCT, named: null, lines: 'all' }), []);
   const flow = useMemo(() => (data ? buildPulseFlow(data) : null), [data]);
-  // The compact board renders reliably in every context (the wide diagram
-  // layout needs the Order Flow page's own fit plumbing).
-  const layout: 'desktop' = 'desktop';
+  // The rich diagram layout: big featured cards + hover popup, exactly like
+  // Order Flow. FlowBoard owns the focus provider, so it renders here.
+  const layout: 'diagram' = 'diagram';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 60px)' }}>
