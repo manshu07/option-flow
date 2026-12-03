@@ -139,7 +139,7 @@ export default function PulsePage({ tabs, onOpenBoard }: { tabs?: ReactNode; onO
   const flow = useMemo(() => (data ? buildPulseFlow(data) : null), [data]);
   // The rich diagram layout: big featured cards + hover popup, exactly like
   // Order Flow. FlowBoard owns the focus provider, so it renders here.
-  const layout: 'diagram' = 'diagram';
+  const layout: 'desktop' = 'desktop';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 60px)' }}>
