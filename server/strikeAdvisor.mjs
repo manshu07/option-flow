@@ -966,6 +966,21 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
           tgt1: fibNeeds(fib.t1.level),
           tgt2: fibNeeds(fib.t2.level),
         },
+        // Horizon lanes (dbc7ab4) read this field — without it every fib card
+        // collapsed into the intraday lane even on a swing hold (2026-12-03).
+        horizon: days >= 5 ? 'positional' : days >= 1 ? 'swing' : 'intraday',
+        holdTill: (() => {
+          const start = Date.parse(`${card?.date ?? ''}T00:00:00+05:30`);
+          if (!Number.isFinite(start)) return null;
+          let left = days;
+          let t = start;
+          while (left > 0) {
+            t += 86_400_000;
+            const weekday = new Date(t + 19_800_000).getUTCDay();
+            if (weekday !== 0 && weekday !== 6) left--;
+          }
+          return new Date(t + 19_800_000).toISOString().slice(0, 10);
+        })(),
         history: null,
         backtest: null,
         holdDays: days,
@@ -985,6 +1000,7 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
       tgt1: cteTgt1,
       tgt2: priced(t2Move),
       levelsBasis: 'cte-atr',
+      horizon: days >= 5 ? 'positional' : days >= 1 ? 'swing' : 'intraday',
       needs: { sl: need(priced(-slMove)), tgt1: need(priced(t1Move)), tgt2: need(priced(t2Move)) },
       history: null,
       backtest: null,

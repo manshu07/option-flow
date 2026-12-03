@@ -71,3 +71,16 @@ describe('fib+decay level basis (owner 2026-12-03)', () => {
     expect(out.needs.tgt1.level).toBeGreaterThan(out.spot);
   });
 });
+
+describe('horizon lanes survive the fib basis (2026-12-03 regression)', () => {
+  it('fib cards carry horizon/holdTill from the lane holdDays', () => {
+    const out = adaptiveLevels(card(), { moveStats, now: Date.parse('2026-12-03T09:30:00+05:30'), holdDays: 2 });
+    expect(out.levelsBasis).toBe('fib+decay');
+    expect(out.horizon).toBe('swing');
+    expect(out.holdTill).toBe('2026-12-07'); // Thu + 2 trading days (weekend skipped)
+    const intraday = adaptiveLevels(card(), { moveStats, now: Date.parse('2026-12-03T09:30:00+05:30'), holdDays: 1 });
+    expect(intraday.horizon).toBe('intraday');
+    const positional = adaptiveLevels(card(), { moveStats, now: Date.parse('2026-12-03T09:30:00+05:30'), holdDays: 6 });
+    expect(positional.horizon).toBe('positional');
+  });
+});
