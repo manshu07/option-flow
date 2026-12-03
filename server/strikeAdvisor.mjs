@@ -968,7 +968,7 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
         },
         // Horizon lanes (dbc7ab4) read this field — without it every fib card
         // collapsed into the intraday lane even on a swing hold (2026-12-03).
-        horizon: days >= 5 ? 'positional' : days >= 1 ? 'swing' : 'intraday',
+        horizon: days <= 1 ? 'intraday' : days < 5 ? 'swing' : 'positional',
         holdTill: (() => {
           const start = Date.parse(`${card?.date ?? ''}T00:00:00+05:30`);
           if (!Number.isFinite(start)) return null;
@@ -1000,7 +1000,7 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
       tgt1: cteTgt1,
       tgt2: priced(t2Move),
       levelsBasis: 'cte-atr',
-      horizon: days >= 5 ? 'positional' : days >= 1 ? 'swing' : 'intraday',
+      horizon: days <= 1 ? 'intraday' : days < 5 ? 'swing' : 'positional',
       needs: { sl: need(priced(-slMove)), tgt1: need(priced(t1Move)), tgt2: need(priced(t2Move)) },
       history: null,
       backtest: null,
@@ -1047,7 +1047,7 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
     // Horizon is its own lane (owner 2026-12-01: "all kind of trade dekhne
     // chahiye"): intraday 0–1D, swing 2–4D, positional ≥1 week. The journal
     // carry-over and the dedupe key both read this field.
-    horizon: days >= 5 ? 'positional' : days >= 1 ? 'swing' : 'intraday',
+    horizon: days <= 1 ? 'intraday' : days < 5 ? 'swing' : 'positional',
     holdTill: (() => {
       const start = Date.parse(`${card?.date ?? ''}T00:00:00+05:30`);
       if (!Number.isFinite(start)) return null;
@@ -1416,8 +1416,25 @@ export async function runAdvisor(market, { obsPath, watches, now = Date.now(), l
     // One best candidate PER LANE per pass (owner 2026-12-01): a symbol may
     // appear once as intraday AND once as swing/positional, but never twice
     // in the same lane — the weaker proposal's sector slot is released.
-    const laneBest = new Map();
+    // Each candidate is priced AT EACH LANE's hold (the pipeline prices once;
+    // the lane variants re-size levels for 1 / 3 / 7 sessions), so all three
+    // lanes actually produce cards instead of everything collapsing into
+    // whatever the single default hold produced (2026-12-03 regression).
+    const HORIZON_LANES = [
+      { holdDays: 1, horizon: 'intraday' },
+      { holdDays: 3, horizon: 'swing' },
+      { holdDays: 7, horizon: 'positional' },
+    ];
+    const laneCandidates = [];
     for (const card of dedupeObservations(cards)) {
+      for (const lane of HORIZON_LANES) {
+        const variant = adaptiveLevels(card, { now, moveStats: loadMoveStats(MOVE_STATS_DIR, card.symbol), levelGrid: loadLevelGrid(LEVEL_GRID_DIR, card.symbol), holdDays: lane.holdDays });
+        if (variant.levelsBasis === 'no-edge' || variant.levelsBasis === 'decay-too-heavy') continue;
+        laneCandidates.push(variant);
+      }
+    }
+    const laneBest = new Map();
+    for (const card of laneCandidates) {
       const lane = `${card.symbol}|${typeof card.horizon === 'string' && card.horizon ? card.horizon : 'intraday'}`;
       const prev = laneBest.get(lane);
       if (!prev) { laneBest.set(lane, card); continue; }

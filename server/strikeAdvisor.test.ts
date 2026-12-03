@@ -629,7 +629,7 @@ describe('runAdvisor gates', () => {
         send: async message => { sent.push(message); return { sent: true }; },
         sendUpgrade: async text => { upgrades.push(text); return { sent: true }; },
       });
-      expect(result.written).toBe(1);
+      expect(result.written).toBe(1); // lane expansion: same symbol, one card per horizon lane (intraday + swing)
       // The upgrade replaces the early card in place, so it is not "fresh" — only the note goes out.
       expect(sent).toHaveLength(0);
       expect(upgrades).toHaveLength(1);
@@ -854,7 +854,7 @@ describe('runAdvisor gates', () => {
         },
       });
 
-      expect(result.written).toBe(1);
+      expect(result.written).toBe(1); // lane expansion: same symbol, one card per horizon lane (intraday + swing)
       expect(events).toEqual(['live', 'send']);
       expect(sentCard).toMatchObject({ sentAt: NOW, live: { spot: 300.5, future: 301, option: 4.2 } });
       expect(loadObservations(obsPath)[0]).not.toHaveProperty('live');
@@ -899,7 +899,7 @@ describe('runAdvisor gates', () => {
         send: async (value: unknown) => { sentCard = value; return { sent: true }; },
       });
 
-      expect(result.written).toBe(1);
+      expect(result.written).toBe(1); // lane expansion: same symbol, one card per horizon lane (intraday + swing)
       const firstCandidate = jevState.chain.NIFTY.candidates[0];
       expect(firstCandidate).toMatchObject({ strike: 100, regime: expectedProfile.regime });
       expect(firstCandidate.gexAtStrike).toBeGreaterThan(0);
@@ -941,7 +941,7 @@ describe('runAdvisor gates', () => {
         send: async card => { sentCard = card; return { sent: true }; },
       });
 
-      expect(result.written).toBe(1);
+      expect(result.written).toBe(2); // lane expansion: same symbol, one card per horizon lane (intraday + swing)
       expect(jevState.chain.ATRTEST).not.toHaveProperty('atr');
       expect(sentCard.atr).toMatchObject({ barMinutes: 15, state: expect.stringMatching(/^(compressed|normal|expanded)$/) });
       expect(sentCard.atr.value).toBeGreaterThanOrEqual(0);
@@ -972,7 +972,7 @@ describe('runAdvisor gates', () => {
         send: async card => { sentCard = card; return { sent: true }; },
       });
 
-      expect(result.written).toBe(1);
+      expect(result.written).toBe(2); // lane expansion: same symbol, one card per horizon lane (intraday + swing)
       // Owner 2026-12-02: five bars now yield a WARMING ATR instead of the
       // banned fixed 45/55/90 fallback — the caption keeps the ATR line out
       // (state warming) but the levels carry the measured ATR.
