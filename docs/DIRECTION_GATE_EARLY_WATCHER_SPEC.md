@@ -84,3 +84,55 @@ Output: `{indexTrend: 'up'|'down'|'flat', sectorTrend: ..., stockTrend: ..., gat
 vitest suite green with exact count + new tests per behaviour + `npx tsc --noEmit` +
 `npm run build` clean + one commit per story (`feat(gate): S1` …). Architect verifies each
 pause; restart only post-close (architect owns it).
+
+## S5 — Symmetric Edge Detector (falling/rising edge, v2 — owner-reviewed 2026-12-03)
+
+One engine, a direction parameter — never two separate detectors. Extends S1's
+capitulation-exemption idea into a standalone strength→weakness (falling) and
+weakness→strength (rising) early-warning setup that produces EARLY-labelled
+cards through the SAME caps and gates as S3.
+
+**Trigger (numeric, reproducible):** the last 15 minutes' lowest low (falling) /
+highest high (rising) closed beyond, AND the symbol's own futures VWAP lost
+(bull→bear) / reclaimed (bear→bull) — computed only on the symbol's captured
+1-min futures prints. A single fast candle alone is never a trigger.
+
+**Confirmation 2-of-3, evaluated strictly at trigger minute t using only
+timestamp <= t data (hindsight guard is structural, not advisory):**
+1. OI pairing via the EXISTING `futuresBuildUp` semantics (e4b206b) — falling
+   edge accepts BOTH short build-up (OI up + price down) AND long unwinding
+   (OI down + price down); rising edge mirrors. Skip OI confirmation when the
+   leg's prevOi is a disk-seed placeholder (Dhan next-month trap).
+2. Relative strength: the symbol's same-period return vs the median sector
+   peer return (S1's sector module — reuse).
+3. Option premium direction confirms (per-contract premium path from the
+   captured chain).
+
+**Guards (all four S3 caps apply, plus):**
+- Time-of-day: after 14:30 IST the detector is advisory-only for BOTH
+  directions — no new cards (measured remaining-day p70 0.54%).
+- Regime: the edge NEVER overrides the regime/direction gates. RANGE-regime
+  edge cards are watch-only (the 88/92 range SL-factory cohort is the reason).
+- Gap-down / gap-up classification: open vs prior-day CLOSE and LOW, not
+  "below PDH" alone. A gap-down open is a CONTINUATION candidate, not a fresh
+  breakdown — no falling-edge card on the first 30 minutes after a gap open.
+- Freshness: if the stock has already moved >1.5% from the session extreme
+  before the trigger, the setup is stale — tag only, no card.
+
+**Breadth layer (SEPARATE scope, separate backtest):** a market-wide edge
+counter (N contracts with premium drop ≥15% in 5 minutes) reads the Pulse
+contract paths and surfaces as an advisory chip — it NEVER gates individual
+stock cards. Its own shadow backtest decides any future use.
+
+**Shadow gate (same discipline as S4, unchanged numbers):**
+`scripts/exitPolicyBacktest.mjs`-style replay (journal's own `resolveCard`
+grading, parity asserted vs stored outcomes first), session-deduped, fires/day
+≥15 for meaningful stats, next-30-min MFE vs baseline, `SL_EVAL=close5` policy,
+**≥40 comparable cards with ≥ +0.10R/card improvement over the current-policy
+baseline on the same sample** — else the detector stays off and the report
+says so. 2024+ confirmation runs as a separate validation slice when
+point-in-time data allows.
+
+**Jev/LLM boundary (unchanged):** every trigger, confirmation and gate in S5
+is data/code-only. Jev stays strictly in the model-quality path and can never
+create, gate or boost an edge card.
