@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
+import { useRef } from 'react';
 import { PageBar } from '@/components/chrome/PageBar';
 import { ThemeToggle } from '@/components/chrome/ThemeToggle';
 import { applyTheme } from '@/lib/applyTheme';
+import { useFitScrollerHeight } from '@/hooks/useFitScrollerHeight';
 import { FlowBoard } from '../market-flow/FlowBoard.tsx';
 import type { FlowCheck, FlowCandle, FlowLevel, FlowSector, FlowSettings, FlowStock, FlowBucket, MarketFlow } from '../market-flow/marketFlowModel.ts';
 import { futuresBuildUp } from '../options-scanner/futuresModel';
@@ -143,6 +145,12 @@ export default function PulsePage({ tabs, onOpenBoard }: { tabs?: ReactNode; onO
   // The rich diagram layout: big featured cards + hover popup, exactly like
   // Order Flow. FlowBoard owns the focus provider, so it renders here.
   const layout: 'desktop' = 'desktop';
+  // No page scroll, same as Order Flow / Option Board: the hook sizes the
+  // page root to exactly the room the dashboard scroller has, and the fitted
+  // root (data-fit) keeps the board inside the window instead of over-talling
+  // it. The old hardcoded calc(100vh - 320px) wrapper forced a page scroll.
+  const pageRef = useRef<HTMLDivElement>(null);
+  useFitScrollerHeight(pageRef, true);
 
   // Reference page chrome, identical to Order Flow / Option Board (rulebook 5):
   // ui-flow oi-design root + PageBar carrying the shared tabs + ThemeToggle.
@@ -155,17 +163,15 @@ export default function PulsePage({ tabs, onOpenBoard }: { tabs?: ReactNode; onO
   );
 
   return (
-    <div className="ui-flow oi-design ui-pulse" data-window="day" data-layout={layout}>
+    <div className="ui-flow oi-design ui-pulse" data-window="day" data-layout={layout} data-fit="true" ref={pageRef}>
       <h1 className="is-visually-hidden">Option Pulse</h1>
       <PageBar current="Pulse" crumbs={false} className="oi-design ui-flow-pagebar">{bar}</PageBar>
       {error ? <div className="pulse-error">Pulse data unavailable — {error}</div> : null}
       {!data || !flow ? (
         <div className="pulse-error">Reading NIFTY option chain for pulse… (first build takes a moment)</div>
       ) : (
-        <div className="ui-flow" data-window="day" data-layout={layout} style={{ flex: '1 1 auto', minHeight: 520, height: 'calc(100vh - 320px)' }}>
-          <FlowBoard flow={flow} settings={{ named: settings.named, lines: settings.lines }} layout={layout}
-            status={<span style={{ fontSize: 12, color: 'var(--mf-dim, #888)' }}>Option Pulse · NIFTY {data.expiry} · premium % change per contract</span>} />
-        </div>
+        <FlowBoard flow={flow} settings={{ named: settings.named, lines: settings.lines }} layout={layout}
+          status={<span style={{ fontSize: 12, color: 'var(--mf-dim, #888)' }}>Option Pulse · NIFTY {data.expiry} · premium % change per contract</span>} />
       )}
     </div>
   );
