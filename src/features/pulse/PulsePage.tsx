@@ -8,6 +8,7 @@ import { useFitScrollerHeight } from '@/hooks/useFitScrollerHeight';
 import { FlowBoard } from '../market-flow/FlowBoard.tsx';
 import type { FlowCheck, FlowCandle, FlowLevel, FlowSector, FlowSettings, FlowStock, FlowBucket, MarketFlow } from '../market-flow/marketFlowModel.ts';
 import { futuresBuildUp } from '../options-scanner/futuresModel';
+import { readZone } from '../market-flow/marketFlowModel.ts';
 
 interface PulsePathPoint { t: string; pct: number; ltp: number }
 interface PulseContract {
@@ -57,14 +58,16 @@ function buildPulseFlow(data: PulseData): MarketFlow {
       buildUp: futuresBuildUp(c.ltp - (c.path[0]?.ltp ?? c.ltp), c.oi - oiFrom),
     };
     const sector = c.side === 'PE' ? (c.strike > (data.spot ?? c.strike) ? 'PE-deep' : 'PE-otm') : (c.strike < (data.spot ?? c.strike) ? 'CE-deep' : 'CE-otm');
-    const support: FlowLevel | null = data.putWall != null
-      ? { strike: data.putWall, oi: 1, oiChange: null, distancePct: data.spot ? +(((data.putWall / data.spot) - 1) * 100).toFixed(2) : 0 }
-      : null;
-    const resistance: FlowLevel | null = data.callWall != null
-      ? { strike: data.callWall, oi: 1, oiChange: null, distancePct: data.spot ? +(((data.callWall / data.spot) - 1) * 100).toFixed(2) : 0 }
-      : null;
-    const checks: FlowCheck[] = [
-      { id: 'fresh', label: 'Fresh', pass: true, note: '' },
+    // Popup parity with Order Flow: the S/R pair is the contract's own
+    // premium session extremes (the spot OI walls are on the UNDERLYING
+    // ladder, not on this premium chart — drawing them put the lines
+    // off-scale); the zone comes from the same readZone the OF board uses.
+    const pathLow = Math.min(...c.path.map(p => p.ltp));
+    const pathHigh = Math.max(...c.path.map(p => p.ltp));
+    const lvl = (strike: number): FlowLevel => ({ strike, oi: c.oi, oiChange: null, distancePct: 0 });
+    const support: FlowLevel | null = Number.isFinite(pathLow) ? lvl(pathLow) : null;
+    const resistance: FlowLevel | null = Number.isFinite(pathHigh) && pathHigh > pathLow ? lvl(pathHigh) : null;
+    const checks: FlowCheck[] = [      { id: 'fresh', label: 'Fresh', pass: true, note: '' },
       { id: 'spot', label: 'Spot', pass: true, note: '' },
       { id: 'day', label: 'Day', pass: null, note: '' },
       { id: 'hour', label: 'Hour', pass: null, note: '' },
@@ -72,6 +75,10 @@ function buildPulseFlow(data: PulseData): MarketFlow {
       { id: 'options', label: 'Options', pass: true, note: '' },
       { id: 'sector', label: 'Sector', pass: null, note: '' },
     ];
+    const strikeOi = chainProfile.find(p => p.strike === c.strike);
+    const putOiS = strikeOi?.put ?? (c.side === 'PE' ? c.oi : 0);
+    const callOiS = strikeOi?.call ?? (c.side === 'CE' ? c.oi : 0);
+    const zoneRead = side ? readZone(candles, side) : { zone: null, note: 'range-bound — no build-up stretch' };
     stocks.push({
       symbol: `${c.strike}${c.side}`, name: `${data.underlying} ${c.strike} ${c.side}`, kind: 'index',
       sector, sectorLabel: BUCKET_NAMES[sector] ?? sector, lot: 25, expiry: data.expiry,
@@ -79,9 +86,11 @@ function buildPulseFlow(data: PulseData): MarketFlow {
       fut, futDay: fut, futHour: fut, futQuarter: fut, futures: 'read',
       changePct: c.changePct, source: 'futures', oiChangePct: c.oiChangePct,
       buildUp: fut.buildUp, side,
-      options: { putOi: c.side === 'PE' ? c.oi : 0, callOi: c.side === 'CE' ? c.oi : 0, putOiAdded: null, callOiAdded: null, pcr: null },
-      support, support2: null, resistance, resistance2: null, zone: null,
-      profile: chainProfile, zoneNote: 'Pulse — premium path per contract', checks,
+      options: { putOi: putOiS, callOi: callOiS, putOiAdded: null, callOiAdded: null, pcr: putOiS / Math.max(1, callOiS) },
+      support, support2: null, resistance, resistance2: null,
+      zone: zoneRead.zone,
+      profile: chainProfile,
+      zoneNote: zoneRead.note, checks,
       strength: 0, rank: null, candles,
     });
   }
