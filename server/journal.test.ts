@@ -988,3 +988,21 @@ describe('intraday EOD close with day verdict', () => {
     expect(stored.outcome?.status ?? 'open').not.toBe('eod');
   });
 });
+
+describe('close5 tail: PE premium above SL is NEVER a stop (2026-12-03 false-SL pass)', () => {
+  it('a PE card whose premium never closes below SL resolves open, not sl', () => {
+    const prev = process.env.SL_EVAL;
+    process.env.SL_EVAL = 'close5';
+    try {
+      // Entry 12.55, SL 7.55; premiums stay 9.95–12.55 (above the stop).
+      const pe = card({ side: 'PE', bias: 'bearish', strike: 350, entry: 12.55, sl: 7.55, tgt1: 22 });
+      const result = resolveCard(pe, [
+        snapshot(DATE, AT + 60_000, [optionRow(350, 1, 12.55)]),
+        snapshot(DATE, AT + 300_000, [optionRow(350, 1, 9.95)]),
+      ]);
+      expect(result?.status).toBe('open');
+    } finally {
+      if (prev === undefined) delete process.env.SL_EVAL; else process.env.SL_EVAL = prev;
+    }
+  });
+});

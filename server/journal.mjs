@@ -170,9 +170,12 @@ export function resolveCard(card, minutes) {
   }
 
   // A pending unclosed bucket at the session's end still counts: its last
-  // print IS that bucket's close.
+  // print IS that bucket's close. Direction-INDEPENDENT like the mid-walk
+  // close5 check above — adverse premium is DOWN for CE and PE alike (the
+  // bearish-conditional version here fired "SL" on every PE card whose
+  // premium sat above its stop, i.e. instantly, 2026-12-03 12:31 pass).
   if (process.env.SL_EVAL === 'close5' && pendingBucket) {
-    const breached = bearish ? pendingBucket.premium >= card.sl : pendingBucket.premium <= card.sl;
+    const breached = pendingBucket.premium <= card.sl;
     if (breached) return outcome('sl', { r: -1, mfe, mae, hitAt: pendingBucket.t, minutes: snapshots.length, computedAt: pendingBucket.t, slBasis: '5min-close' });
   }
 
