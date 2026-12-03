@@ -42,10 +42,21 @@ describe('fib+decay level basis (owner 2026-12-03)', () => {
 
   it('mirrors fib extensions below spot for a PE card', () => {
     const pe = card({ side: 'PE', strike: 3400, entry: 150, iv: 41, delta: -0.47 });
-    const out = adaptiveLevels(pe, { moveStats, now: Date.parse('2026-12-03T09:30:00+05:30') });
+    const tightSwing = { recentCloses: [3260, 3275, 3300, 3320, 3340, 3360, 3380, 3400, 3410, 3420] };
+    const out = adaptiveLevels(pe, { moveStats: tightSwing, now: Date.parse('2026-12-03T09:30:00+05:30') });
     expect(out.levelsBasis).toBe('fib+decay');
     expect(out.needs.tgt1.level).toBeLessThan(out.spot);
     expect(out.needs.tgt2.level).toBeLessThan(out.needs.tgt1.level);
+    // sanity cap: no target may need more than 8% / 12% of spot
+    expect(out.needs.tgt1.pct).toBeLessThanOrEqual(8);
+    expect(out.needs.tgt2.pct).toBeLessThanOrEqual(12);
+  });
+
+  it('sanity cap drops fib to the branch basis on a wide/thin swing (APLAPOLLO case)', () => {
+    const wide = { recentCloses: [1486, 1600, 1750, 1900, 2000, 2100, 2157, 1500, 1520, 1530] };
+    const out = adaptiveLevels(card(), { moveStats: wide, now: Date.parse('2026-12-03T09:30:00+05:30') });
+    expect(out.levelsBasis).not.toBe('fib+decay');
+    expect(['cte-atr', 'fixed']).toContain(out.levelsBasis);
   });
 
   it('falls back to cte-atr when no swing history exists', () => {

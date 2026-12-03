@@ -898,6 +898,8 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
   // SL and targets when the swing exists; without a swing the branch's own
   // sizing stands. Works even when the futures ATR has not warmed.
   const FIB_RATIOS = [1.272, 1.618, 2, 2.618];
+  const FIB_MAX_T1_PCT = Number(process.env.FIB_MAX_T1_PCT) || 8;
+  const FIB_MAX_T2_PCT = Number(process.env.FIB_MAX_T2_PCT) || 12;
   const fibPair = (() => {
     const fromStats = Array.isArray(moveStats?.recentCloses) && moveStats.recentCloses.length >= 5;
     const source = fromStats ? moveStats.recentCloses : Array.isArray(futCloses) ? futCloses : futSwingCloses(card.symbol);
@@ -912,7 +914,15 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
       .map(r => ({ ratio: r, level: level(r), premium: premiumAtLevel({ level: level(r), strike: card.strike, years, iv, side: card.side, days }) }))
       .filter(l => Number.isFinite(l.premium) && l.premium > entry * 1.02
         && (card.side === 'CE' ? l.level > spot * 1.005 : l.level < spot * 0.995));
-    if (payable.length < 2) return null;
+    // Sanity cap (owner, after the APLAPOLLO wide-swing case): a fib level
+    // needing an absurd spot move is not a target. TGT1 must sit within 8% of
+    // spot, TGT2 within 12%; a thin/wide swing cannot stretch past this.
+    const inRange = l => {
+      const pct = Math.abs(l.level - spot) / spot * 100;
+      return l.ratio <= 1.618 ? pct <= FIB_MAX_T1_PCT : pct <= FIB_MAX_T2_PCT;
+    };
+    const capped = payable.filter(inRange);
+    if (capped.length < 2) return null;
     // SL = 38.2% fib retracement on the adverse side, floored at the swing
     // extreme, BS-priced — never a stop at/above the entry premium.
     const slLevel = card.side === 'CE'
@@ -920,7 +930,7 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
       : Math.min(hi, spot + 0.382 * (hi - lo));
     const slRaw = premiumAtLevel({ level: slLevel, strike: card.strike, years, iv, side: card.side, days });
     const slPremium = Number.isFinite(slRaw) ? round2(Math.min(slRaw, entry * 0.85)) : null;
-    return { swingLow: round2(lo), swingHigh: round2(hi), t1: payable[0], t2: payable[1], slLevel, slPremium };
+    return { swingLow: round2(lo), swingHigh: round2(hi), t1: capped[0], t2: capped[1], slLevel, slPremium };
   })();
   // Neither history nor a backtest cell, no ATR, and no fib swing either:
   // nothing to size on.
