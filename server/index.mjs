@@ -75,6 +75,7 @@ import { cteFullForCard } from './cteData.mjs';
 import { flipDue } from './cteFlip.mjs';
 import { ivRankForCard } from './ivRankData.mjs';
 import { sendTelegram } from './telegram.mjs';
+import { runMorningScan, scanMessage } from './morningScan.mjs';
 import { activeChatIds, loadSubscribers, pollCommands } from './subscribers.mjs';
 import { sectorMapFromUnderlyings } from './orbModel.mjs';
 import { liveErrorMessage, liveSnapshotMessage, obsSnapshotMessage, oiSnapshotMessage } from './liveCommand.mjs';
@@ -1787,6 +1788,13 @@ async function handle(req, res) {
 
   if (p === '/api/observations') return send(res, 200, { cards: loadObservations(path.join(DATA_DIR, 'observations.json')) });
 
+  if (p === '/api/morning-scan') {
+    const nowIst = new Date(Date.now() + 19_800_000).toISOString().slice(0, 10);
+    const file = path.join(DATA_DIR, 'morning-scan', `${nowIst}.json`);
+    try { return send(res, 200, JSON.parse(fs.readFileSync(file, 'utf8'))); }
+    catch { return send(res, 200, { date: nowIst, fires: [], note: 'scan not run yet today' }); }
+  }
+
   // The built page; any other path is the page itself (its router is in memory).
   if (fs.existsSync(DIST)) {
     const file = inside(DIST, p === '/' ? 'index.html' : p.slice(1));
@@ -1933,4 +1941,46 @@ server.listen(PORT, HOST, async () => {
   await build();
   schedule();
   capture.start();
+
+  // Owner's 6-step morning scan — SHADOW build of the backtested config
+  // (scripts/morningScanBacktest.mjs v3: +12.40R / 15 trades, Nov 13–Dec 4).
+  // Fires once per weekday inside the 10:30–10:45 IST window: owner-only
+  // [SCAN] telegram + server/data/morning-scan/<date>.json + /api/morning-scan.
+  // Never touches cards, the journal, or subscribers.
+  let morningScanSentDate = null;
+  const morningScanTick = async () => {
+    try {
+      const nowIst = new Date(Date.now() + 19_800_000);
+      const weekday = nowIst.getUTCDay() >= 1 && nowIst.getUTCDay() <= 5;
+      const minute = nowIst.getUTCHours() * 60 + nowIst.getUTCMinutes();
+      const date = nowIst.toISOString().slice(0, 10);
+      const inWindow = weekday && minute >= 630 && minute <= 645; // 10:30–10:45
+      if (!inWindow || morningScanSentDate === date) return;
+      const scanDir = path.join(DATA_DIR, 'dhan', date);
+      if (!fs.existsSync(scanDir)) return;
+      const hhmmFiles = fs.readdirSync(scanDir).filter(f => /^\d{4}\.json$/.test(f)).sort();
+      const latest = hhmmFiles.filter(f => f.slice(0, 4) <= `${String(nowIst.getUTCHours()).padStart(2, '0')}${String(nowIst.getUTCMinutes()).padStart(2, '0')}`).at(-1);
+      const open = hhmmFiles.find(f => f.slice(0, 4) >= '0915') ?? hhmmFiles[0];
+      if (!latest || !open) return;
+      const snapshot = JSON.parse(fs.readFileSync(path.join(scanDir, latest), 'utf8'));
+      const openSnapshot = JSON.parse(fs.readFileSync(path.join(scanDir, open), 'utf8'));
+      const readFutDaily = symbol => fs.readFileSync(path.join(DATA_DIR, 'fut-daily', `${symbol}.json`), 'utf8');
+      const scan = runMorningScan({ date, snapshot, openSnapshot, readFutDaily });
+      const record = { date, at: Date.now(), trigger: latest, ...scan };
+      fs.mkdirSync(path.join(DATA_DIR, 'morning-scan'), { recursive: true });
+      fs.writeFileSync(path.join(DATA_DIR, 'morning-scan', `${date}.json`), JSON.stringify(record, null, 1));
+      morningScanSentDate = date;
+      log(`morning scan: ${scan.fires.length} fire(s) · NIFTY ${scan.niftySide} (${scan.niftyPct}%)`);
+      const message = scanMessage(scan, date, `${latest.slice(0, 2)}:${latest.slice(2)} IST`);
+      const ownerChatId = process.env.TELEGRAM_CHAT_ID == null ? null : String(process.env.TELEGRAM_CHAT_ID);
+      if (ownerChatId) {
+        const result = await sendTelegram(message, { chatId: ownerChatId });
+        if (!result?.sent) log(`morning scan telegram not sent (${result?.reason ?? 'unknown'})`);
+      } else log('morning scan telegram skipped — owner chat not configured');
+    } catch (error) {
+      log('morning scan failed:', String(error?.message || error));
+    }
+  };
+  const morningScanTimer = setInterval(() => { void morningScanTick(); }, 60_000);
+  morningScanTimer.unref?.();
 });

@@ -665,6 +665,14 @@ export function ObservationsPage({ tabs }: { tabs?: ReactNode }) {
     [cards, todayDate],
   );
   const { spots, futuresTicks, optionTicks, asOf, failed: spotFailed } = useMarketSnapshot(trackedSymbols, trackedOptions);
+  const [scan, setScan] = useState<{ fires: Array<{ symbol: string; sector: string; move: number; oi: number; side: string; entry: number; vwapHint: string }>; niftySide?: string; niftyPct?: number; note?: string } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const read = () => { fetch('/api/morning-scan').then(r => r.json()).then(b => { if (alive) setScan({ fires: Array.isArray(b?.fires) ? b.fires : [] }); }).catch(() => { }); };
+    read();
+    const t = window.setInterval(read, 120_000);
+    return () => { alive = false; window.clearInterval(t); };
+  }, []);
   useEffect(() => {
     let alive = true;
     const read = () => {
@@ -755,6 +763,16 @@ export function ObservationsPage({ tabs }: { tabs?: ReactNode }) {
       <h1 className="is-visually-hidden">Observations</h1>
       <PageBar current="Observations" crumbs={false} className="oi-design ui-flow-pagebar">{bar}</PageBar>
       <IndexStrip spots={spots} futuresTicks={futuresTicks} asOf={asOf} failed={spotFailed} />
+      {scan && (scan.fires.length > 0 || scan.note) && (
+        <div className="observations__scan" role="status" aria-label="Morning scan edge">
+          <span className="observations__scan-tag">SCAN-EDGE · shadow</span>
+          {scan.fires.length ? scan.fires.map(f => (
+            <span key={f.symbol} className="observations__scan-item">
+              <b>{f.symbol}</b> · {f.sector} · {f.move >= 0 ? '+' : ''}{f.move}% · OI +{f.oi}% · {f.side.toUpperCase()} @ {f.entry} <small>{f.vwapHint}</small>
+            </span>
+          )) : <span className="observations__scan-item">no qualifying fire today{scan.niftySide ? ` · NIFTY ${scan.niftySide} (${scan.niftyPct}%)` : ''}</span>}
+        </div>
+      )}
       <div className="observations__status mf-status" role="status" aria-live="polite">
         {failed
           ? <span className="is-down">Observations could not be loaded — retrying every 30s.</span>

@@ -326,3 +326,10 @@
 .obs-card__setup--WATCH { background: rgba(200,150,0,.16); color: #a16207; }
 .obs-card__setup--WAIT { background: rgba(120,120,130,.10); color: var(--mf-dim, #6b6b74); }
 .obs-card__setup--SKIP { background: rgba(190,40,40,.14); color: #b91c1c; }
+
+/* SCAN-EDGE strip (morning 6-step scan, shadow mode) — amber tag so nobody
+   mistakes it for an advisor card. */
+.observations__scan { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 6px; border: 1px solid color-mix(in srgb, #e6a817 45%, transparent); border-radius: 10px; background: color-mix(in srgb, #e6a817 7%, var(--surface-raised, #fff)); }
+.observations__scan-tag { flex: none; padding: 3px 8px; border-radius: 5px; font-size: 10px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #7a5200; background: color-mix(in srgb, #e6a817 35%, transparent); }
+.observations__scan-item { font-size: 12px; color: var(--text, #16232e); font-variant-numeric: tabular-nums; }
+.observations__scan-item small { color: var(--text-muted, #7a8794); margin-left: 4px; }
