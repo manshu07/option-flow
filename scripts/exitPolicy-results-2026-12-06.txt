@@ -1,0 +1,36 @@
+sampled: 74 · thin-path skipped: 105
+
+per-date parity + policy totals:
+  2026-11-18 {"cards":12,"parity":"1/12","baseline":1.22,"be1":1.22,"gann":-1.1}
+  2026-11-19 {"cards":30,"parity":"0/30","baseline":-1,"be1":-1,"gann":-1}
+  2026-11-20 {"cards":12,"parity":"0/12","baseline":0,"be1":0,"gann":0}
+  2026-11-23 {"cards":5,"parity":"5/5","baseline":8.44,"be1":5.44,"gann":-2}
+  2026-11-25 {"cards":6,"parity":"0/6","baseline":0,"be1":0,"gann":0}
+  2026-11-26 {"cards":12,"parity":"10/12","baseline":-3.31,"be1":-1.71,"gann":-6.79}
+  2026-11-27 {"cards":15,"parity":"13/15","baseline":-10.88,"be1":-12.53,"gann":-12}
+  2026-11-30 {"cards":16,"parity":"8/16","baseline":-3.68,"be1":-6.22,"gann":-6.07}
+  2026-12-01 {"cards":4,"parity":"0/4","baseline":0,"be1":0,"gann":0}
+  2026-12-02 {"cards":32,"parity":"0/32","baseline":0,"be1":0,"gann":0}
+  2026-12-03 {"cards":35,"parity":"33/35","baseline":0.83,"be1":2.6,"gann":-23.39}
+  2026-12-04 {"cards":0,"parity":"0/0","baseline":0,"be1":0,"gann":0}
+
+parity mismatches (up to 3 per date):
+   2026-11-18 IREDA | CE | 120 | tgt1 | 2.22 | open | -0.1
+   2026-11-19 UNITDSPR | PE | 1400 | sl | -1 | open | 0.14
+   2026-11-30 GODFRYPHLP | CE | 1920 | sl | -1 | tgt1 | 2.52
+   2026-12-03 MAXHEALTH | CE | 1080 | eod | 1.03 | tgt1 | 1
+
+FULL-SAMPLE TOTALS:
+  baseline : -8.38
+  be1      : -12.19 (delta -3.82)
+  gann     : -52.35 (delta -43.98)
+  be0.5     : -23.53 · armed 22
+  be0.75     : -20.55 · armed 17
+  be1     : -12.19 · armed 12
+  be1.25     : -7.54 · armed 5
+
+gann outcome breakdown: {"open":14,"sl":26,"sl@22.695":1,"tgt1@142.675":1,"sl@65.715":1,"sl@46.215":1,"tgt1@357":1,"tgt1@161.35":1,"tgt1@85.1":1,"tgt1@47.349999999999994":1,"sl@187.2":1,"tgt1@53.5":1,"tgt1@110.25":1,"tgt1@19.55":1,"sl@14.475":1,"sl@6.715":1,"sl@15.475":1,"sl@49.75":1,"sl@26.1":1,"sl@103.475":1,"sl@25":1,"sl@48.675":1,"sl@23.049999999999997":1,"sl@8.525":1,"sl@17.240000000000002":1,"sl@6.175":1,"sl@81.075":1,"sl@24.25":1,"tgt1@31.9":1,"sl@14.524999999999999":1,"sl@83.19999999999999":1,"sl@96.69999999999999":1,"sl@70.25":1,"sl@47.099999999999994":1,"tgt1@47.400000000000006":1,"sl@8.18":1}
+
+SHIP GATE (≥40 cards, ≥+0.10R/card):
+  be1 : FAIL (-0.052R/card over 74)
+  gann: FAIL (-0.594R/card over 74)
