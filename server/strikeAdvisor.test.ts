@@ -719,7 +719,7 @@ describe('runAdvisor gates', () => {
       expect(stored.pcrAtEntry).toBeCloseTo(7_400_000 / 8_200_000, 6);
       expect(stored.pcrShift).toBe(-4.2);
       expect(sent[0]).toMatchObject({ pcrAtEntry: stored.pcrAtEntry, pcrShift: stored.pcrShift });
-      expect(subscribers[0]).toContain('PCR 0.90 (−4% 15m)');
+      expect(subscribers[0]).not.toContain('PCR 0.90 (−4% 15m)'); // TG copies dropped PCR (owner: short & smooth)
       expect(pcrShiftFor).toHaveBeenCalledWith('PCRCARD', NOW);
       expect(stored.pcrAtEntry).not.toBeCloseTo(0.1, 1); // next-expiry PCR is deliberately ignored.
     } finally {
