@@ -770,6 +770,7 @@ export async function runJournal({ obsPath, readMinute, readFuturesSnapshot = ()
           };
         });
         writeCards(obsPath, latest, store);
+        allCardsSnapshot = latest;
       });
     }
     catch (error) {
