@@ -400,7 +400,7 @@ describe('runJournal', () => {
       touches: { tgt2: { at: closeAt(date) + 3_000 } },
     });
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0][0]).toContain('1 टारगेट पूरे — दिन हरा');
+    expect(send.mock.calls[0][0]).toContain('🎯 1 हिट');
   });
 
   it('can upgrade missing evidence in a later pass when raw captures become available', async () => {

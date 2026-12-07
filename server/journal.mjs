@@ -474,54 +474,41 @@ function formatR(value) {
 }
 
 export function summaryFor(date, cards, allCards = null) {
-  // Non-trader friendly (owner 2026-12-07: "non-user ke liye confusing" +
-  // "remove RR, add points from buying; dena total trades + kitne hit"):
-  // plain Hinglish verdicts, points from the buy price instead of R.
-  const targets = cards.filter(card => card.outcome.status === 'tgt1');
-  const stops = cards.filter(card => card.outcome.status === 'sl');
-  const ambiguous = cards.filter(card => card.outcome.status === 'ambiguous');
+  // v4 (owner 2026-12-07): sirf US DIN ke created trades, teen alag sections —
+  // 🎯 HIT / 🛑 SL / ⏳ Open; points from buy price, no R.
   const prettyDate = date.slice(8) + ' ' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(date.slice(5, 7)) - 1] + ' ' + date.slice(0, 4);
-  const totalDay = allCards ? allCards.filter(card => Number.isFinite(card.createdAt ?? card.at))
-    .filter(card => new Date((card.createdAt ?? card.at) + 19_800_000).toISOString().slice(0, 10) === date).length : null;
-  let headline;
-  if (!stops.length && !ambiguous.length && targets.length) headline = `${targets.length} टारगेट पूरे — दिन हरा ✅`;
-  else if (!targets.length && !ambiguous.length && stops.length) headline = `आज सब स्टॉप — दिन लाल ❌`;
-  else headline = `${targets.length} टारगेट ✅ · ${stops.length} स्टॉप ❌ · ${ambiguous.length} साफ नहीं ⚪`;
-  const pts = card => {
-    const hit = card.outcome.status === 'tgt1' ? card.tgt1 : card.outcome.status === 'sl' ? card.sl : null;
-    const from = Number(card.entry);
-    return Number.isFinite(hit) && Number.isFinite(from) ? hit - from : null;
-  };
-  const fmtPts = v => (v == null ? '—' : `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)} pts`);
-  const header = `📓 ${prettyDate}\nकुल ${totalDay ?? cards.length} trades · नतीजे आए ${cards.length} — ${headline}`;
-  const lineFor = card => {
-    const emoji = card.outcome.status === 'tgt1' ? '✅' : card.outcome.status === 'sl' ? '❌' : '⚪';
-    const verdict = card.outcome.status === 'tgt1' ? 'टारगेट हिट' : card.outcome.status === 'sl' ? 'स्टॉप लगा' : 'साफ नहीं';
-    const hit = card.outcome.status === 'tgt1' ? card.tgt1 : card.outcome.status === 'sl' ? card.sl : null;
-    const from = Number(card.entry);
-    const gain = Number.isFinite(hit) && Number.isFinite(from) ? `buy ${from.toFixed(2)} → ${hit.toFixed(2)} (${fmtPts(hit - from)})` : fmtPts(pts(card));
-    return `${emoji} ${card.symbol} ${card.strike}${card.side} — ${verdict} · ${gain}`;
-  };
-  const lines = cards.slice(0, 5).map(lineFor);
-  if (cards.length > lines.length && lines.length) lines[lines.length - 1] += `\n… और ${cards.length - lines.length}`;
-  const out = [header, ...lines].join('\n');
-  // Open (still running) trades of the day — owner 2026-12-07: open cards bhi dikhna chahiye
-  const open = (allCards ?? [])
+  const dayCards = (allCards ?? cards)
     .filter(card => Number.isFinite(card.createdAt ?? card.at))
     .filter(card => new Date((card.createdAt ?? card.at) + 19_800_000).toISOString().slice(0, 10) === date)
-    .filter(card => !card.outcome || card.outcome.status === 'open' || !Number.isFinite(card.outcome.computedAt));
-  if (open.length) {
-    const openLines = open.slice(0, 4).map(card => {
-      const cur = Number(card.outcome?.closePremium);
-      const from = Number(card.entry);
-      const curTxt = Number.isFinite(cur) && Number.isFinite(from) ? ` · abhi ${cur.toFixed(2)} (${fmtPts(cur - from)})` : Number.isFinite(from) ? ` · buy ${from.toFixed(2)}` : '';
-      const stopTxt = Number.isFinite(Number(card.sl)) ? ` · SL ${Number(card.sl).toFixed(2)}` : '';
-      return `⏳ ${card.symbol} ${card.strike}${card.side} — चल रहा है${curTxt}${stopTxt}`;
-    });
-    out.push(`\n⏳ अभी चल रहे ${open.length} trades:` + (openLines.length ? '\n' + openLines.join('\n') : ''));
-    if (open.length > openLines.length) out[out.length - 1] += `\n… और ${open.length - openLines.length}`;
+    .slice(0, 12);
+  const pool = dayCards.length ? dayCards : cards;
+  const hits = pool.filter(card => card.outcome?.status === 'tgt1');
+  const stops = pool.filter(card => card.outcome?.status === 'sl');
+  const unclear = pool.filter(card => card.outcome?.status === 'ambiguous');
+  const open = pool.filter(card => !card.outcome || card.outcome.status === 'open' || !Number.isFinite(card.outcome.computedAt));
+  const fmtPts = v => (Number.isFinite(v) ? `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)} pts` : '—');
+  const out = [`📓 ${prettyDate} — कुल ${pool.length} trades (🎯 ${hits.length} हिट · 🛑 ${stops.length} स्टॉप · ⏳ ${open.length} खुले)`];
+  if (hits.length) {
+    out.push(`🎯 टारगेट हिट (${hits.length}):`);
+    for (const c of hits.slice(0, 5)) out.push(`✅ ${c.symbol} ${c.strike}${c.side} — buy ${Number(c.entry).toFixed(2)} → ${Number(c.tgt1).toFixed(2)} (${fmtPts(Number(c.tgt1) - Number(c.entry))})`);
   }
-  return out;
+  if (stops.length) {
+    out.push(`🛑 स्टॉप लगे (${stops.length}):`);
+    for (const c of stops.slice(0, 5)) out.push(`❌ ${c.symbol} ${c.strike}${c.side} — buy ${Number(c.entry).toFixed(2)} → ${Number(c.sl).toFixed(2)} (${fmtPts(Number(c.sl) - Number(c.entry))})`);
+  }
+  if (unclear.length) out.push(`⚪ साफ नहीं: ${unclear.length}`);
+  if (open.length) {
+    out.push(`⏳ अभी खुले (${open.length}):`);
+    for (const c of open.slice(0, 5)) {
+      const cur = Number(c.outcome?.closePremium);
+      const from = Number(c.entry);
+      const curTxt = Number.isFinite(cur) && Number.isFinite(from) ? ` · अभी ${cur.toFixed(2)} (${fmtPts(cur - from)})` : Number.isFinite(from) ? ` · buy ${from.toFixed(2)}` : '';
+      const stopTxt = Number.isFinite(Number(c.sl)) ? ` · SL ${Number(c.sl).toFixed(2)}` : '';
+      out.push(`⏳ ${c.symbol} ${c.strike}${c.side} — चल रहा है${curTxt}${stopTxt}`);
+    }
+  }
+  if (!hits.length && !stops.length && !open.length && !unclear.length) out.push('आज कोई नतीजा नहीं');
+  return out.join('\n');
 }
 
 function emptyOpen(card, snapshots, now) {
@@ -811,7 +798,7 @@ export async function runJournal({ obsPath, readMinute, readFuturesSnapshot = ()
       const result = await send(summaryFor(date, resolved, allCardsSnapshot));
       if (result?.sent === false) log(`journal summary not sent for ${date} (${result.reason ?? result.status ?? 'unknown'})`);
     } catch (error) {
-      log(`journal summary failed for ${date}: ${String(error?.message || error)}`);
+      console.error("SUMMARY-THROW", date, error && (error.stack||error.message)); log(`journal summary failed for ${date}: ${String(error?.message || error)}`);
     }
   }
   return { date: sessionDate, written, resolved: [...resolvedByDate.values()].reduce((sum, list) => sum + list.length, 0) };
