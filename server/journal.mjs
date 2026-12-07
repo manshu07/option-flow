@@ -473,7 +473,7 @@ function formatR(value) {
   return `${value >= 0 ? '+' : '−'}${Math.abs(value).toFixed(2)}`;
 }
 
-function summaryFor(date, cards, allCards = null) {
+export function summaryFor(date, cards, allCards = null) {
   // Non-trader friendly (owner 2026-12-07: "non-user ke liye confusing" +
   // "remove RR, add points from buying; dena total trades + kitne hit"):
   // plain Hinglish verdicts, points from the buy price instead of R.
@@ -481,7 +481,8 @@ function summaryFor(date, cards, allCards = null) {
   const stops = cards.filter(card => card.outcome.status === 'sl');
   const ambiguous = cards.filter(card => card.outcome.status === 'ambiguous');
   const prettyDate = date.slice(8) + ' ' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(date.slice(5, 7)) - 1] + ' ' + date.slice(0, 4);
-  const totalDay = allCards ? allCards.filter(card => new Date((card.createdAt ?? card.at) + 19_800_000).toISOString().slice(0, 10) === date).length : null;
+  const totalDay = allCards ? allCards.filter(card => Number.isFinite(card.createdAt ?? card.at))
+    .filter(card => new Date((card.createdAt ?? card.at) + 19_800_000).toISOString().slice(0, 10) === date).length : null;
   let headline;
   if (!stops.length && !ambiguous.length && targets.length) headline = `${targets.length} टारगेट पूरे — दिन हरा ✅`;
   else if (!targets.length && !ambiguous.length && stops.length) headline = `आज सब स्टॉप — दिन लाल ❌`;
@@ -506,6 +507,7 @@ function summaryFor(date, cards, allCards = null) {
   const out = [header, ...lines].join('\n');
   // Open (still running) trades of the day — owner 2026-12-07: open cards bhi dikhna chahiye
   const open = (allCards ?? [])
+    .filter(card => Number.isFinite(card.createdAt ?? card.at))
     .filter(card => new Date((card.createdAt ?? card.at) + 19_800_000).toISOString().slice(0, 10) === date)
     .filter(card => !card.outcome || card.outcome.status === 'open' || !Number.isFinite(card.outcome.computedAt));
   if (open.length) {
