@@ -64,8 +64,12 @@ export function useMarketFlow(universe: readonly Underlying[], settings: FlowSet
   // The featured gate blanks the large cards while any future read is in
   // flight (settled share dips below its share) — mid-trading that reads as
   // the cards vanishing every refresh. Hold the last settled cards through
-  // provisional builds; a fully settled rebuild replaces them.
-  const lastFeatured = useRef<MarketFlow['featured'] | null>(null);
+  // provisional builds; a fully settled rebuild replaces them. The hold is
+  // keyed to the symbol set: after an exchange/universe switch the held
+  // cards belong to the PREVIOUS view (owner bug 2026-12-07: MCX cards
+  // stuck on the NSE board until refresh), so they are dropped instead.
+  const lastFeatured = useRef<{ sig: string; featured: MarketFlow['featured'] } | null>(null);
+  const holdSig = `${win}|${scope}|${symbols.join(',')}`;
   const flow: MarketFlow | null = useMemo(() => {
     const built = market
       ? buildMarketFlow(market, committed.series, universe, sectorLabels, { window: win, scope, floorPct, named: null, lines: 'all' }, {
@@ -74,10 +78,11 @@ export function useMarketFlow(universe: readonly Underlying[], settings: FlowSet
       })
       : null;
     if (!built) { lastFeatured.current = null; return null; }
-    if (built.provisional && lastFeatured.current) return { ...built, featured: lastFeatured.current };
-    if (!built.provisional) lastFeatured.current = built.featured;
+    const held = lastFeatured.current && lastFeatured.current.sig === holdSig ? lastFeatured.current.featured : null;
+    if (built.provisional && held) return { ...built, featured: held };
+    if (!built.provisional) lastFeatured.current = { sig: holdSig, featured: built.featured };
     return built;
-  }, [market, committed, universe, sectorLabels, win, scope, floorPct, pcrSnapshot]);
+  }, [market, committed, universe, sectorLabels, win, scope, floorPct, pcrSnapshot, holdSig]);
 
   return {
     flow,
