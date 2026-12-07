@@ -62,8 +62,8 @@ function loadDate(date) {
   };
 }
 
-// Extract per-symbol {s, sp, pc} from a minute slice WITHOUT parsing the
-// whole snapshot — bounded string scans between `"s":"` markers.
+// Fast pass: regex-only per-symbol {s, sp, pc, atm} — no JSON parse.
+// OI is fetched lazily at trigger time via parseSymbolBlock().
 function symbolRows(slice) {
   const rows = [];
   const marker = '"s":"';
@@ -76,13 +76,51 @@ function symbolRows(slice) {
     const sym = slice.slice(nameStart, nameEnd);
     const sp = block.match(/"sp":(-?[\d.]+)/);
     const pc = block.match(/"pc":(-?[\d.]+)/);
+    const atm = block.match(/"atm":(-?[\d.]+)/);
     if (sp && pc) {
       const a = Number(sp[1]), b = Number(pc[1]);
-      if (Number.isFinite(a) && Number.isFinite(b) && a > 0 && b > 0) rows.push({ s: sym, sp: a, pc: b });
+      if (Number.isFinite(a) && Number.isFinite(b) && a > 0 && b > 0)
+        rows.push({ s: sym, sp: a, pc: b, atm: atm ? Number(atm[1]) : null });
     }
     pos = blockEnd;
   }
   return rows;
+}
+
+// Lazy, one-off: parse a single symbol's block from a slice, return the
+// nearest-strike CE and PE OI around the block's atm. Brace-matched end so
+// nested objects ("next", legs) never break the cut. ~6KB parse, only at
+// trigger evaluation time.
+function objEnd(slice, start) {
+  let depth = 0, inStr = false, esc = false;
+  for (let i = start; i < slice.length; i++) {
+    const c = slice[i];
+    if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue; }
+    if (c === '"') inStr = true;
+    else if (c === '{') depth++;
+    else if (c === '}') { depth--; if (depth === 0) return i + 1; }
+  }
+  return slice.length;
+}
+
+function sideOi(slice, sym, side) {
+  const key = `"s":"${sym}"`;
+  let pos = slice.indexOf(key);
+  while (pos >= 0) {
+    const start = slice.lastIndexOf('{', pos);
+    const blockStr = start >= 0 ? slice.slice(start, objEnd(slice, start)) : '';
+    let b = null;
+    try { b = JSON.parse(blockStr); } catch { /* try next occurrence */ }
+    if (b && b.s === sym) {
+      const atm = b.atm ?? 0;
+      const row = (b.r ?? [])
+        .filter(r => Math.abs(r[0] - atm) <= 200 && ((r[1] === 1) === (side === 1)))
+        .sort((x, y) => Math.abs(x[0] - atm) - Math.abs(y[0] - atm))[0];
+      return row && Number.isFinite(row[4]) && row[4] > 0 ? row[4] : null;
+    }
+    pos = slice.indexOf(key, pos + key.length);
+  }
+  return null;
 }
 
 const hhmmToMin = h => Number(h.slice(0, 2)) * 60 + Number(h.slice(2));
@@ -104,7 +142,7 @@ const days = readdirSync(ARCHIVE_DIR).map(f => f.replace('.json.gz', '')).sort()
 for (const d of readdirSync(RAW_DIR).sort()) if (/^\d{4}-\d{2}-\d{2}$/.test(d) && d >= from && d <= to && !days.includes(d)) days.push(d);
 days.sort();
 
-const results = { watcher: [], baseline: [], watcherWins: 0, baselineWins: 0 };
+const results = { watcher: [], varA: [], varC: [], baseline: [] };
 
 for (const date of days) {
   const loader = loadDate(date);
@@ -121,13 +159,20 @@ for (const date of days) {
     for (const r of symbolRows(slice)) {
       let p = paths.get(r.s);
       if (!p) { p = { pc: r.pc, rows: [] }; paths.set(r.s, p); }
-      p.rows.push({ m, sp: r.sp });
+      p.rows.push({ m, sp: r.sp, oiCE: r.oiCE, oiPE: r.oiPE });
     }
   }
 
   for (const [sym, p] of paths) {
     const { pc, rows } = p;
     if (rows.length < 20) continue;
+    const hhmmOf = m => { const i = rows.findIndex(x => x.m === m); return i >= 0 ? minutes[Math.min(i, minutes.length - 1)] : null; };
+    const oiAt = (m, side) => {
+      const hh = hhmmOf(m);
+      if (!hh) return null;
+      const slice = loader.slice(hh);
+      return slice ? sideOi(slice, sym, side) : null;
+    };
     // vwap accumulator (spot prints as price proxy)
     let cum = 0, cumV = 0;
     const vwaps = rows.map(r => { cum += r.sp; cumV += 1; return cum / cumV; });
@@ -144,11 +189,13 @@ for (const date of days) {
       if (Math.abs(rows[i].sp / pc - 1) >= 0.015) { baseIdx = i; break; }
     }
 
-    // watcher: 0.7% in 09:45(585)-11:00(660), 2/2 confirms + acceleration:
-    // last-5-min directional change >=0.3% (grind-then-explode, BOSCH class),
-    // skip the window's first 5 minutes, one fire per symbol.
-    let wIdx = -1, wDir = null;
+    // watcher variants (all: |move| >= 0.7% in 09:50-11:00, first per symbol)
+    //   A  vwap + OI build (nearest-side OI >= +5% vs ~15 min ago)   [spec 2-of-3, OI leg]
+    //   B  A + acceleration (last-5-min >= 0.3%)
+    //   C  vwap + reversal + acceleration                            [price-only, already FAILed]
     const priceAt = m => { const r = rows.find(x => x.m === m); return r ? r.sp : null; };
+    const variants = { A: null, B: null, C: null };
+    const dirs = { A: null, B: null, C: null };
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
       if (r.m < 590 || r.m > 660) continue;
@@ -158,16 +205,20 @@ for (const date of days) {
       const bi = Math.floor((r.m - 555) / 15);
       const vwapOk = dir === 'bull' ? r.sp >= vwaps[i] : r.sp <= vwaps[i];
       const revOk = reversalConfirm(closes, bi, dir);
-      // acceleration: move over the ~last 5 captured minutes
       const p5 = priceAt(r.m - 5) ?? rows[Math.max(0, i - 5)].sp;
-      const accel = (r.sp / p5 - 1);
+      const accel = r.sp / p5 - 1;
       const accelOk = dir === 'bull' ? accel >= 0.003 : accel <= -0.003;
-      if (vwapOk && revOk && accelOk) { wIdx = i; wDir = dir; break; }
+      const o15 = oiAt(r.m - 15, dir);
+      const oNow = oiAt(r.m, dir);
+      const oiOk = o15 != null && oNow != null ? (oNow / o15 - 1) >= 0.05 : false;
+      if (!variants.A && vwapOk && oiOk) { variants.A = i; dirs.A = dir; }
+      if (!variants.B && vwapOk && oiOk && accelOk) { variants.B = i; dirs.B = dir; }
+      if (!variants.C && vwapOk && revOk && accelOk) { variants.C = i; dirs.C = dir; }
     }
 
     // forward grade from a trigger index
     const grade = (i, bucket) => {
-      if (i < 0) return null;
+      if (i == null || i < 0) return null;
       const t = rows[i].sp;
       const cut = rows[i].m + bucket;
       let mfe = 0;
@@ -179,11 +230,10 @@ for (const date of days) {
       return { hhmm: minutes[Math.min(i, minutes.length - 1)], mfe, eod: last };
     };
 
-    const wg = grade(wIdx, 30), bg = grade(baseIdx, 30);
-    if (wg) {
-      results.watcher.push({ date, sym, dir: wDir, ...wg });
-      if (wDir === 'bull' ? wg.mfe > 0.002 : wg.mfe > 0.002) {} // signed below
-    }
+    const wg = grade(variants.B, 30), bg = grade(baseIdx, 30);
+    if (wg) results.watcher.push({ date, sym, dir: dirs.B, ...wg });
+    if (grade(variants.A, 30)) results.varA.push({ date, sym, dir: dirs.A, ...grade(variants.A, 30) });
+    if (grade(variants.C, 30)) results.varC.push({ date, sym, dir: dirs.C, ...grade(variants.C, 30) });
     if (bg) results.baseline.push({ date, sym, ...bg });
   }
 }
@@ -195,10 +245,15 @@ const wEod = results.watcher.filter(r => signed(r, r.eod));
 const median = arr => { const a = arr.slice().sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : 0; };
 
 console.log(`window ${from}..${to}, days ${days.length}`);
-console.log(`watcher fires: ${results.watcher.length} (bull ${results.watcher.filter(r => r.dir === 'bull').length}/bear ${results.watcher.filter(r => r.dir === 'bear').length})`);
-console.log(`  fwd30 >=0.3% in direction: ${wWin.length}/${results.watcher.length} (${(100 * wWin.length / Math.max(1, results.watcher.length)).toFixed(0)}%)`);
-console.log(`  fwd EOD in direction:      ${wEod.length}/${results.watcher.length} (${(100 * wEod.length / Math.max(1, results.watcher.length)).toFixed(0)}%)`);
-console.log(`  median fwd30 (abs, signed): ${(100 * median(results.watcher.map(r => r.dir === 'bull' ? r.mfe : -r.mfe))).toFixed(2)}%`);
+const report = (label, list) => {
+  const win = list.filter(r => signed(r, r.mfe));
+  const eodW = list.filter(r => signed(r, r.eod));
+  const med = median(list.map(r => r.dir === 'bull' ? r.mfe : -r.mfe));
+  console.log(`${label}: ${list.length} fires | fwd30 dir>=0.3%: ${win.length} (${(100 * win.length / Math.max(1, list.length)).toFixed(0)}%) | EOD: ${eodW.length} (${(100 * eodW.length / Math.max(1, list.length)).toFixed(0)}%) | median fwd30 ${(100 * med).toFixed(2)}%`);
+};
+report('A vwap+OIbuild      ', results.varA);
+report('B A+acceleration     ', results.watcher);
+report('C price-only (failed)', results.varC);
 const inWin = results.baseline.length;
 console.log(`baseline 1.5% triggers: ${inWin}`);
 const bMed = median(results.baseline.map(r => r.mfe));
