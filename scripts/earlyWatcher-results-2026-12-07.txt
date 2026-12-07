@@ -1,0 +1,36 @@
+window 2026-11-13..2026-12-07, days 19
+watcher fires: 685 (bull 372/bear 313)
+  fwd30 >=0.3% in direction: 130/685 (19%)
+  fwd EOD in direction:      233/685 (34%)
+  median fwd30 (abs, signed): 0.00%
+baseline 1.5% triggers: 1108
+  median fwd30: 0.19%
+watcher fires whose symbol NEVER hit 1.5% that day: 156
+  of those, fwd30 >=0.3% in direction: 9/156 (6%)
+
+first 25 watcher fires:
+  2026-11-16 360ONE       bull @0951 fwd30 0.02% eod -0.03%
+  2026-11-16 BDL          bull @0951 fwd30 0.03% eod 0.03%
+  2026-11-16 CROMPTON     bull @0958 fwd30 0.07% eod 0.07%
+  2026-11-16 ETERNAL      bull @0957 fwd30 0.04% eod 0.00%
+  2026-11-16 FEDERALBNK   bull @0950 fwd30 0.64% eod 0.64%
+  2026-11-16 FORTIS       bull @0950 fwd30 0.72% eod 0.61%
+  2026-11-16 GMRAIRPORT   bull @0950 fwd30 0.28% eod -0.18%
+  2026-11-16 GRASIM       bull @0950 fwd30 0.21% eod 0.03%
+  2026-11-16 HDFCBANK     bull @0955 fwd30 0.00% eod 0.00%
+  2026-11-16 HDFCLIFE     bull @0953 fwd30 0.03% eod -0.09%
+  2026-11-16 ICICIGI      bull @0955 fwd30 0.00% eod -0.02%
+  2026-11-16 IDEA         bull @0950 fwd30 0.00% eod -0.62%
+  2026-11-16 INDIANB      bull @0950 fwd30 0.11% eod -0.17%
+  2026-11-16 INDUSINDBK   bull @0951 fwd30 0.01% eod 0.01%
+  2026-11-16 ITC          bull @0951 fwd30 0.29% eod 0.14%
+  2026-11-16 KAYNES       bear @0950 fwd30 -1.16% eod -1.05%
+  2026-11-16 KOTAKBANK    bull @0954 fwd30 0.06% eod 0.06%
+  2026-11-16 LAURUSLABS   bear @0950 fwd30 -0.41% eod -0.26%
+  2026-11-16 LICHSGFIN    bull @0955 fwd30 0.24% eod 0.20%
+  2026-11-16 LICI         bull @0951 fwd30 0.11% eod -0.07%
+  2026-11-16 LTF          bull @0950 fwd30 0.12% eod -0.36%
+  2026-11-16 MAXHEALTH    bull @0950 fwd30 0.38% eod 0.30%
+  2026-11-16 MFSL         bull @0951 fwd30 0.38% eod 0.15%
+  2026-11-16 MOTHERSON    bull @0959 fwd30 0.00% eod 0.00%
+  2026-11-16 NAM-INDIA    bear @0954 fwd30 -0.45% eod -0.45%
