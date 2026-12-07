@@ -43,18 +43,17 @@ over-reaching flags must match actual underperformance; then the tag goes on
 cards + TGT auto-scaling for LATE becomes a proposal with these numbers.
 Never a guarantee — probabilities only (standing no-guarantees rule).
 
-## Same-direction duplicate guard (REVISED v2 per owner 2026-12-07)
+## Same-direction duplicate guard (FINAL v3 per owner 2026-12-07)
 
-Owner framing: "trade wapas aya to win probability better, aur piche chala
-gya card ko aage kr skte he" — an open trade that hasn't hit SL/TGT is LIVE
-and CONTINUES, and a re-trigger justifies moving its levels forward.
+Owner ruling: an open trade whose SL hasn't hit has a GOOD RR — if the trend
+continues, its entry-anchored levels STAY FROZEN. Re-sizing fib levels on a
+re-trigger only tightens the stop into noise (BDL class) and breaks the
+journal's entry-anchored R accounting.
 
 - Same-direction + same-horizon re-trigger while the older card is OPEN:
-  **no new card**; the older card gets a REFRESH-IN-PLACE — SL/TGT re-sized
-  from today's fib levels, appended to `card.levelHistory` with
-  `{updatedAt, reason:'re-entry refresh', previous:{sl,tgt1,tgt2}}`.
-  Never an overwrite (no-delete / no-overwrite rules intact; history kept).
+  **no new card, NO level change at all** — SL/TGT/entry frozen; only an
+  append-only note is added to the card
+  (`note: 're-triggered <date> — levels unchanged'`).
+- Thesis-invalidation (CTE flip against bias / structure break) is the
+  CTE-trail advisory alert's job — it never re-sizes levels silently.
 - Older card already resolved (sl/tgt/superseded/expired): normal new card.
-- `re-entry` flag: the shadow grader marks cards whose symbol+direction
-  triggered again within the same week, so the 3-week shadow MEASURES whether
-  re-triggered cards really win more before any sizing leans on it.

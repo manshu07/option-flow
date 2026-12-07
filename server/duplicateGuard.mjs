@@ -27,10 +27,14 @@ export function isOpen(card) {
  * Decide what to do with a candidate card given the store.
  * @param card candidate (new) card {symbol, side/type/bias, horizon, at}
  * @param storeCards all stored cards
- * @returns {action:'allow'|'refresh', existing?, previousLevels?}
- *   - 'allow'   : no same-direction+horizon live card — create normally
- *   - 'refresh' : a live same-direction same-horizon card exists — skip the
- *                 new card and refresh-in-place the older one instead
+ * @returns {action:'allow'|'skip-note', existing?}
+ *   - 'allow'     : no same-direction+horizon live card — create normally
+ *   - 'skip-note' : a live same-direction same-horizon card exists — drop the
+ *                   candidate; the live card's entry-anchored SL/TGT stay
+ *                   FROZEN (owner ruling 2026-12-07: re-sizing fib levels on
+ *                   a re-trigger tightens the stop into noise and breaks the
+ *                   entry-anchored R accounting). Caller may append an
+ *                   append-only note to the existing card.
  */
 export function duplicateDecision(card, storeCards) {
   const dir = directionOf(card);
@@ -45,31 +49,14 @@ export function duplicateDecision(card, storeCards) {
     .sort((a, b) => (a.at ?? 0) - (b.at ?? 0))
     .at(-1);
   if (!live) return { action: 'allow' };
-  return {
-    action: 'refresh',
-    existing: live,
-    previousLevels: { sl: live.sl, tgt1: live.tgt1, tgt2: live.tgt2, entry: live.entry },
-  };
+  return { action: 'skip-note', existing: live };
 }
 
 /**
- * Refresh-in-place: returns a NEW card object (never mutate the store's)
- * with SL/TGT re-sized from the candidate's fib levels and a levelHistory
- * append preserving the previous levels. Everything else (id, at, outcome
- * history) is untouched.
+ * Append-only re-trigger note. Returns a NEW card object (never mutates the
+ * store's); levels are copied verbatim — the guard NEVER touches them.
  */
-export function refreshInPlace(existing, candidate) {
-  const history = Array.isArray(existing.levelHistory) ? existing.levelHistory : [];
-  return {
-    ...existing,
-    sl: candidate.sl ?? existing.sl,
-    tgt1: candidate.tgt1 ?? existing.tgt1,
-    tgt2: candidate.tgt2 ?? existing.tgt2,
-    levelHistory: [...history, {
-      updatedAt: (candidate.at ?? Date.now()),
-      reason: 're-entry refresh',
-      previous: { entry: existing.entry, sl: existing.sl, tgt1: existing.tgt1, tgt2: existing.tgt2 },
-      next: { entry: candidate.entry, sl: candidate.sl, tgt1: candidate.tgt1, tgt2: candidate.tgt2 },
-    }],
-  };
+export function withRetriggerNote(existing, at) {
+  const notes = Array.isArray(existing.retriggerNotes) ? existing.retriggerNotes : [];
+  return { ...existing, retriggerNotes: [...notes, { at: at ?? Date.now(), levelsUnchanged: true }] };
 }
