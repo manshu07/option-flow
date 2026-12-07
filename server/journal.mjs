@@ -794,12 +794,15 @@ export async function runJournal({ obsPath, readMinute, readFuturesSnapshot = ()
 
   for (const [date, resolved] of summaryCards) {
     if (!send || sentSummaries.has(date)) continue;
+    // Owner ruling 2026-12-07: digest sirf AAJ ke session ka — older dates
+    // (rollover/backfill resolutions) ko TG pe kabhi mat bhej, sirf store me rakho.
+    if (date !== sessionDate) continue;
     sentSummaries.add(date);
     try {
       const result = await send(summaryFor(date, resolved, allCardsSnapshot));
       if (result?.sent === false) log(`journal summary not sent for ${date} (${result.reason ?? result.status ?? 'unknown'})`);
     } catch (error) {
-      console.error("SUMMARY-THROW", date, error && (error.stack||error.message)); log(`journal summary failed for ${date}: ${String(error?.message || error)}`);
+      log(`journal summary failed for ${date}: ${String(error?.message || error)}`);
     }
   }
   return { date: sessionDate, written, resolved: [...resolvedByDate.values()].reduce((sum, list) => sum + list.length, 0) };
