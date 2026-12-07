@@ -1,6 +1,6 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs';
 import { sendTelegram, sendTelegramObservationCard } from './telegram.mjs';
 import { observationSubscriberCaption } from './observationCardSvg.mjs';
 import { askTypeSafe, typesafeConfigured } from './typesafe.mjs';
@@ -664,6 +664,10 @@ export function setupVerdict(cte, orb, bias) {
   if (label.includes('OI')) return { verdict: 'WAIT', why: 'broke the range but OI confirm pending' };
   if (label.includes('no breakout')) return { verdict: 'WAIT', why: 'inside the opening range — wait for the break' };
   return { verdict: 'WAIT', why: 'ORB pending' };
+}
+
+function card0Date() {
+  return new Date(Date.now() + 19_800_000).toISOString().slice(0, 10);
 }
 
 export function orbStrategy(snapshot, card, now) {
@@ -1446,6 +1450,43 @@ export async function runAdvisor(market, { obsPath, watches, now = Date.now(), l
     const laneCards = [...laneBest.values()];
     const { skipped: modelSkipped } = decisions;
     skipped.push(...modelSkipped);
+
+    // Quality-over-quantity cap (owner 2026-12-07: "I want less cards but days
+    // close always in green"): keep at most ADVISOR_MAX_CARDS_DAY cards per
+    // pass — model-quality cards first, then early cards, best quality on top.
+    // 0 disables. Dropped candidates release their sector slots.
+    const maxCards = Number(process.env.ADVISOR_MAX_CARDS_DAY ?? 8);
+    if (maxCards > 0 && laneCards.length > maxCards) {
+      laneCards.sort((a, b) => {
+        const qA = (a.early ? 0 : 1) * 1000 + (a.quality ?? 0) * 10;
+        const qB = (b.early ? 0 : 1) * 1000 + (b.quality ?? 0) * 10;
+        return qB - qA;
+      });
+      for (const dropped of laneCards.slice(maxCards)) {
+        try { sectorBudget.release(dropped); } catch { }
+        log(`advisor daily cap: dropped ${dropped.symbol} ${dropped.strike}${dropped.side} (quality ${dropped.quality ?? '—'})`);
+      }
+      laneCards.length = maxCards;
+    }
+
+    // Confluence tag (owner 2026-12-07: "dono agar same stock de to tag dena"):
+    // a card whose symbol ALSO fired in today's [SCAN] screener output gets a
+    // ⭐ CONFLUENCE marker — two independent systems agreeing on one stock.
+    try {
+      const scanPath = path.join(dirname(fileURLToPath(import.meta.url)), 'data', 'morning-scan', `${card0Date()}.json`);
+      if (existsSync(scanPath)) {
+        const scan = JSON.parse(readFileSync(scanPath, 'utf8'));
+        const scanSyms = new Set((scan.fires ?? []).map(f => f.symbol));
+        if (scanSyms.size) {
+          for (const c of laneCards) {
+            if (scanSyms.has(c.symbol)) {
+              c.confluence = true;
+              c.confluenceNote = 'advisor + [SCAN] screener dono agree';
+            }
+          }
+        }
+      }
+    } catch { /* scan file missing/corrupt — confluence is best-effort */ }
     if (laneCards.length) {
       const existing = loadObservations(obsPath);
       const existingByKey = new Map(existing.map(card => [observationKey(card), card]).filter(([key]) => Boolean(key)));
