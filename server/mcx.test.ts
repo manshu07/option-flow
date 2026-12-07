@@ -12,6 +12,15 @@ function mcxSeries(symbol, spot, prev, exchange = 'MCX') {
   return { s: symbol, sp: spot, pc: prev, e: '2026-12-29', exchange, r: [] };
 }
 
+// RR>=2-compliant percentile stats (p30 favourable 6.2%, p85 adverse 3%) —
+// hermetic so the NEVER-EVER RR gate tests the gate, not the real store.
+const compliantStats = symbol => ({
+  instrument: 'MCX-FUT',
+  lastRegime: symbol === 'GOLD' ? 'down' : 'range',
+  daily: { 1: { all: { up: { p30: 6.2, p70: 9.9, p85: 12.4 }, down: { p30: 6.1, p70: 9.8, p85: 3.0 } },
+                up: { p30: 6.2, p70: 9.9, p85: 12.4 }, down: { p30: 6.1, p70: 9.8, p85: 3.0 } } },
+});
+const readStats = symbol => compliantStats(symbol);
 const readFuturesSnapshot = (symbol, date) => ({
   symbol,
   session: date,
@@ -23,7 +32,7 @@ const readFuturesSnapshot = (symbol, date) => ({
 describe('mcxCards', () => {
   it('creates a bullish futures-direct card when move + OI confirm (NATURALGAS, range regime)', () => {
     const market = { series: [mcxSeries('NATURALGAS', 30_200, 29_986)] }; // +0.71%
-    const cards = mcxCards(market, DATE, NOW, [], { readFuturesSnapshot, log: () => {} });
+    const cards = mcxCards(market, DATE, NOW, [], { readFuturesSnapshot, readStats, log: () => {} });
     expect(cards.length).toBe(1);
     const card = cards[0];
     expect(card.exchange).toBe('MCX');
@@ -38,26 +47,26 @@ describe('mcxCards', () => {
 
   it('blocks a bullish card in a down regime (GOLD)', () => {
     const market = { series: [mcxSeries('GOLD', 125_000, 124_100)] }; // +0.72%
-    const cards = mcxCards(market, DATE, NOW, [], { readFuturesSnapshot, log: () => {} });
+    const cards = mcxCards(market, DATE, NOW, [], { readFuturesSnapshot, readStats, log: () => {} });
     expect(cards.length).toBe(0);
   });
 
   it('skips moves below the 0.7% gate', () => {
     const market = { series: [mcxSeries('NATURALGAS', 30_100, 29_986)] }; // +0.38%
-    const cards = mcxCards(market, DATE, NOW, [], { readFuturesSnapshot, log: () => {} });
+    const cards = mcxCards(market, DATE, NOW, [], { readFuturesSnapshot, readStats, log: () => {} });
     expect(cards.length).toBe(0);
   });
 
   it('dedupes against an existing same-day card', () => {
     const market = { series: [mcxSeries('NATURALGAS', 30_200, 29_986)] };
     const existing = [{ symbol: 'NATURALGAS', date: DATE, id: 'NATURALGAS|2026-11-26' }];
-    const cards = mcxCards(market, DATE, NOW, existing, { readFuturesSnapshot, log: () => {} });
+    const cards = mcxCards(market, DATE, NOW, existing, { readFuturesSnapshot, readStats, log: () => {} });
     expect(cards.length).toBe(0);
   });
 
   it('ignores NSE/BSE series entirely', () => {
     const market = { series: [mcxSeries('TITAN', 4700, 4650, 'NSE')] };
-    const cards = mcxCards(market, DATE, NOW, [], { readFuturesSnapshot, log: () => {} });
+    const cards = mcxCards(market, DATE, NOW, [], { readFuturesSnapshot, readStats, log: () => {} });
     expect(cards.length).toBe(0);
   });
 });
