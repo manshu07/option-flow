@@ -972,7 +972,7 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
         },
         // Horizon lanes (dbc7ab4) read this field — without it every fib card
         // collapsed into the intraday lane even on a swing hold (2026-12-03).
-        horizon: days <= 1 ? 'intraday' : days < 5 ? 'swing' : 'positional',
+        horizon: days <= 1 ? 'intraday' : days <= 5 ? 'swing' : 'positional',
         holdTill: (() => {
           const start = Date.parse(`${card?.date ?? ''}T00:00:00+05:30`);
           if (!Number.isFinite(start)) return null;
@@ -1004,7 +1004,7 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
       tgt1: cteTgt1,
       tgt2: priced(t2Move),
       levelsBasis: 'cte-atr',
-      horizon: days <= 1 ? 'intraday' : days < 5 ? 'swing' : 'positional',
+      horizon: days <= 1 ? 'intraday' : days <= 5 ? 'swing' : 'positional',
       needs: { sl: need(priced(-slMove)), tgt1: need(priced(t1Move)), tgt2: need(priced(t2Move)) },
       history: null,
       backtest: null,
@@ -1051,7 +1051,7 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
     // Horizon is its own lane (owner 2026-12-01: "all kind of trade dekhne
     // chahiye"): intraday 0–1D, swing 2–4D, positional ≥1 week. The journal
     // carry-over and the dedupe key both read this field.
-    horizon: days <= 1 ? 'intraday' : days < 5 ? 'swing' : 'positional',
+    horizon: days <= 1 ? 'intraday' : days <= 5 ? 'swing' : 'positional',
     holdTill: (() => {
       const start = Date.parse(`${card?.date ?? ''}T00:00:00+05:30`);
       if (!Number.isFinite(start)) return null;
@@ -1062,7 +1062,10 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
         const weekday = new Date(t + 19_800_000).getUTCDay();
         if (weekday !== 0 && weekday !== 6) left--;
       }
-      return new Date(t + 19_800_000).toISOString().slice(0, 10);
+      const till = new Date(t + 19_800_000).toISOString().slice(0, 10);
+      // positional max end of month (owner 2026-12-07)
+      const monthEnd = card?.date ? `${card.date.slice(0, 7)}-31` : null;
+      return monthEnd && till > monthEnd ? monthEnd : till;
     })(),
     regime,
     // What this stock's remaining session has actually delivered from this
