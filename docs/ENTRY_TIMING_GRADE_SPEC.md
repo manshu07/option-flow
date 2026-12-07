@@ -43,13 +43,18 @@ over-reaching flags must match actual underperformance; then the tag goes on
 cards + TGT auto-scaling for LATE becomes a proposal with these numbers.
 Never a guarantee — probabilities only (standing no-guarantees rule).
 
-## Same-direction duplicate guard (REVISED per owner 2026-12-07)
+## Same-direction duplicate guard (REVISED v2 per owner 2026-12-07)
 
-An open swing/positional trade that hasn't hit SL/TGT is a LIVE trade and must
-CONTINUE (owner ruling). So a NEW card on a symbol+direction+horizon whose
-older card is still OPEN (no sl/tgt/superseded/expiry resolution) is SKIPPED
-— log `advisor dup-live: <SYM> <horizon> already open (<date>) — skip`.
-The older card keeps its own levels/SL/TGT; the fib re-level pass keeps open
-cards current, so no fresh card is needed. If the older card HAS resolved
-(sl/tgt/superseded/expired), a new card is normal. Never overwrite, never
-supersede a live same-direction trade (no-delete + no-overwrite rules).
+Owner framing: "trade wapas aya to win probability better, aur piche chala
+gya card ko aage kr skte he" — an open trade that hasn't hit SL/TGT is LIVE
+and CONTINUES, and a re-trigger justifies moving its levels forward.
+
+- Same-direction + same-horizon re-trigger while the older card is OPEN:
+  **no new card**; the older card gets a REFRESH-IN-PLACE — SL/TGT re-sized
+  from today's fib levels, appended to `card.levelHistory` with
+  `{updatedAt, reason:'re-entry refresh', previous:{sl,tgt1,tgt2}}`.
+  Never an overwrite (no-delete / no-overwrite rules intact; history kept).
+- Older card already resolved (sl/tgt/superseded/expired): normal new card.
+- `re-entry` flag: the shadow grader marks cards whose symbol+direction
+  triggered again within the same week, so the 3-week shadow MEASURES whether
+  re-triggered cards really win more before any sizing leans on it.
