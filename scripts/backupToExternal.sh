@@ -46,7 +46,7 @@ mkdir -p "$DEST" 2>/dev/null || { echo "[$(stamp)] FAIL cannot write $DEST" >> "
 
 # --- backup (incremental rsync; archives are append-only so cheap) ----------
 echo "[$(stamp)] START -> $DEST" > "$LOG"
-rsync -a --delete --info=stats1 \
+rsync -a --delete --stats \
   "$DATA/archives"    "$DEST/" 2>>"$LOG" || FAIL=1
 rsync -a --delete \
   "$DATA/fut-daily"   "$DEST/" 2>>"$LOG" || FAIL=1
@@ -59,16 +59,17 @@ rsync -a --delete \
 rsync -a \
   "$DATA/observations.json" "$DEST/" 2>>"$LOG" || FAIL=1
 # today's + yesterday's raw minutes (not yet archived safety net)
-for d in $(ls "$DATA/dhan" 2>/dev/null | sort | tail -2); do
+# (latest.json / latest-prev.json are symlinks — excluded, nothing to back up)
+for d in $(ls "$DATA/dhan" 2>/dev/null | grep -E '^\d{4}-\d{2}-\d{2}$' | sort | tail -2); do
   mkdir -p "$DEST/dhan/$d"
-  rsync -a "$DATA/dhan/$d/" "$DEST/dhan/$d/" 2>>"$LOG" || FAIL=1
+  rsync -a --exclude='latest.json' --exclude='latest-prev.json' "$DATA/dhan/$d/" "$DEST/dhan/$d/" 2>>"$LOG" || FAIL=1
 done
 
 # --- verify: archive count + total size must match --------------------------
-SRC_ARC=$(ls "$DATA/archives"/*.gz 2>/dev/null | wc -l | tr -d ' ')
-DST_ARC=$(ls "$DEST/archives"/*.gz 2>/dev/null | wc -l | tr -d ' ')
-SRC_SZ=$(du -sk "$DATA/archives" | cut -f1)
-DST_SZ=$(du -sk "$DEST/archives" | cut -f1)
+SRC_ARC=$(ls "$DATA/archives/dhan"/*.gz 2>/dev/null | wc -l | tr -d ' ')
+DST_ARC=$(ls "$DEST/archives/dhan"/*.gz 2>/dev/null | wc -l | tr -d ' ')
+SRC_SZ=$(du -sk "$DATA/archives/dhan" | cut -f1)
+DST_SZ=$(du -sk "$DEST/archives/dhan" | cut -f1)
 
 if [ "${FAIL:-0}" = "1" ] || [ "$SRC_ARC" != "$DST_ARC" ]; then
   echo "[$(stamp)] FAIL rsync errors or archive count mismatch (src $SRC_ARC vs dst $DST_ARC)" >> "$LOG"
