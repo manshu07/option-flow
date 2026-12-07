@@ -348,7 +348,7 @@ describe('runJournal', () => {
     const stored = JSON.parse(readFileSync(obsPath, 'utf8')).cards;
     expect(stored.map((item: { outcome: { status: string } }) => item.outcome.status)).toEqual(['tgt1', 'sl']);
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0][0]).toContain('के 2 trades का नतीजा');
+    expect(send.mock.calls[0][0]).toContain('कुल 2 trades');
 
     const second = await runJournal({ obsPath, readMinute, now: closeAt(DATE) + 60_000, send });
     expect(second.skipped).toBe('already ran');
@@ -400,7 +400,7 @@ describe('runJournal', () => {
       touches: { tgt2: { at: closeAt(date) + 3_000 } },
     });
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0][0]).toContain('सारे 1 टारगेट पूरे');
+    expect(send.mock.calls[0][0]).toContain('1 टारगेट पूरे — दिन हरा');
   });
 
   it('can upgrade missing evidence in a later pass when raw captures become available', async () => {

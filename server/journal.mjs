@@ -473,23 +473,33 @@ function formatR(value) {
   return `${value >= 0 ? '+' : '−'}${Math.abs(value).toFixed(2)}`;
 }
 
-function summaryFor(date, cards) {
-  // Non-trader friendly (owner 2026-12-07: "non-user ke liye confusing"):
-  // plain-language result lines in Hinglish; trader R values kept inline.
+function summaryFor(date, cards, allCards = null) {
+  // Non-trader friendly (owner 2026-12-07: "non-user ke liye confusing" +
+  // "remove RR, add points from buying; dena total trades + kitne hit"):
+  // plain Hinglish verdicts, points from the buy price instead of R.
   const targets = cards.filter(card => card.outcome.status === 'tgt1');
   const stops = cards.filter(card => card.outcome.status === 'sl');
   const ambiguous = cards.filter(card => card.outcome.status === 'ambiguous');
-  const averageR = targets.length ? targets.reduce((sum, card) => sum + (card.outcome.r ?? 0), 0) / targets.length : null;
   const prettyDate = date.slice(8) + ' ' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(date.slice(5, 7)) - 1] + ' ' + date.slice(0, 4);
+  const totalDay = allCards ? allCards.filter(card => new Date((card.createdAt ?? card.at) + 19_800_000).toISOString().slice(0, 10) === date).length : null;
   let headline;
-  if (!stops.length && !ambiguous.length && targets.length) headline = `सारे ${targets.length} टारगेट पूरे — दिन हरा ✅`;
+  if (!stops.length && !ambiguous.length && targets.length) headline = `${targets.length} टारगेट पूरे — दिन हरा ✅`;
   else if (!targets.length && !ambiguous.length && stops.length) headline = `आज सब स्टॉप — दिन लाल ❌`;
   else headline = `${targets.length} टारगेट ✅ · ${stops.length} स्टॉप ❌ · ${ambiguous.length} साफ नहीं ⚪`;
-  const header = `📓 ${prettyDate} के ${cards.length} trades का नतीजा\n${headline}${targets.length ? ` (औसत ${formatR(averageR)}R)` : ''}`;
+  const pts = card => {
+    const hit = card.outcome.status === 'tgt1' ? card.tgt1 : card.outcome.status === 'sl' ? card.sl : null;
+    const from = Number(card.entry);
+    return Number.isFinite(hit) && Number.isFinite(from) ? hit - from : null;
+  };
+  const fmtPts = v => (v == null ? '—' : `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)} pts`);
+  const header = `📓 ${prettyDate}\nकुल ${totalDay ?? cards.length} trades · नतीजे आए ${cards.length} — ${headline}`;
   const lineFor = card => {
     const emoji = card.outcome.status === 'tgt1' ? '✅' : card.outcome.status === 'sl' ? '❌' : '⚪';
     const verdict = card.outcome.status === 'tgt1' ? 'टारगेट हिट' : card.outcome.status === 'sl' ? 'स्टॉप लगा' : 'साफ नहीं';
-    return `${emoji} ${card.symbol} ${card.strike}${card.side} — ${verdict} (${formatR(card.outcome.r)}R)`;
+    const hit = card.outcome.status === 'tgt1' ? card.tgt1 : card.outcome.status === 'sl' ? card.sl : null;
+    const from = Number(card.entry);
+    const gain = Number.isFinite(hit) && Number.isFinite(from) ? `buy ${from.toFixed(2)} → ${hit.toFixed(2)} (${fmtPts(hit - from)})` : fmtPts(pts(card));
+    return `${emoji} ${card.symbol} ${card.strike}${card.side} — ${verdict} · ${gain}`;
   };
   const lines = cards.slice(0, 5).map(lineFor);
   if (cards.length > lines.length && lines.length) lines[lines.length - 1] += `\n… और ${cards.length - lines.length}`;
@@ -725,6 +735,7 @@ export async function runJournal({ obsPath, readMinute, readFuturesSnapshot = ()
     return { ...card, outcome: finalOutcome };
   });
 
+  let allCardsSnapshot = null; // captured inside the save-lock callback below
   if (written) {
     try {
       // The minute reads yield; retain cards/outcomes written by another pass
@@ -732,6 +743,7 @@ export async function runJournal({ obsPath, readMinute, readFuturesSnapshot = ()
       withJournalStoreLock(obsPath, () => {
         const store = JSON.parse(readFileSync(obsPath, 'utf8'));
         if (!Array.isArray(store?.cards)) throw new Error('Observations store has no cards array.');
+        allCardsSnapshot = store.cards;
         const latest = store.cards.map(card => {
           const enriched = updates.get(journalCardKey(card));
           if (!enriched) return card;
@@ -778,7 +790,7 @@ export async function runJournal({ obsPath, readMinute, readFuturesSnapshot = ()
     if (!send || sentSummaries.has(date)) continue;
     sentSummaries.add(date);
     try {
-      const result = await send(summaryFor(date, resolved));
+      const result = await send(summaryFor(date, resolved, allCardsSnapshot));
       if (result?.sent === false) log(`journal summary not sent for ${date} (${result.reason ?? result.status ?? 'unknown'})`);
     } catch (error) {
       log(`journal summary failed for ${date}: ${String(error?.message || error)}`);
