@@ -43,10 +43,13 @@ over-reaching flags must match actual underperformance; then the tag goes on
 cards + TGT auto-scaling for LATE becomes a proposal with these numbers.
 Never a guarantee — probabilities only (standing no-guarantees rule).
 
-## Same-direction duplicate guard (decided 2026-12-07, ships with restart)
+## Same-direction duplicate guard (REVISED per owner 2026-12-07)
 
-Extend the direction-supersede guard: a NEW card on a symbol+horizon that
-already has an OPEN same-direction card (e.g. ENRIN 4-Dec vs 7-Dec swing) does
-not open a duplicate — the older card is marked `outcome.status='superseded'`,
-`supersededBy:'timing-refresh'` (history kept, no-delete rule) and the fresh
-card's levels are authoritative.
+An open swing/positional trade that hasn't hit SL/TGT is a LIVE trade and must
+CONTINUE (owner ruling). So a NEW card on a symbol+direction+horizon whose
+older card is still OPEN (no sl/tgt/superseded/expiry resolution) is SKIPPED
+— log `advisor dup-live: <SYM> <horizon> already open (<date>) — skip`.
+The older card keeps its own levels/SL/TGT; the fib re-level pass keeps open
+cards current, so no fresh card is needed. If the older card HAS resolved
+(sl/tgt/superseded/expired), a new card is normal. Never overwrite, never
+supersede a live same-direction trade (no-delete + no-overwrite rules).
