@@ -1622,7 +1622,7 @@ function mcxStatsFor(symbol) {
   return stats;
 }
 
-export function mcxCards(market, date, now, existing = [], { readFuturesSnapshot = null, log = () => {} } = {}) {
+export function mcxCards(market, date, now, existing = [], { readFuturesSnapshot = null, log = () => {}, readStats = null } = {}) {
   if (!market || typeof date !== 'string') return [];
   const seen = new Set((Array.isArray(existing) ? existing : []).map(card => observationKey(card)).filter(Boolean));
   const out = [];
@@ -1638,7 +1638,7 @@ export function mcxCards(market, date, now, existing = [], { readFuturesSnapshot
     if (!(sp > 0) || !(pc > 0)) continue;
     const changePct = (sp / pc - 1) * 100;
     if (Math.abs(changePct) < minMove) continue;
-    const stats = mcxStatsFor(symbol);
+    const stats = readStats ? readStats(symbol) : mcxStatsFor(symbol);
     if (!stats) { log(`advisor mcx: ${symbol} no MCX-FUT stats — skipped`); continue; }
     const bias = changePct > 0 ? 'bullish' : 'bearish';
     // Regime agreement: a down-regime commodity rejects bullish builds (and
@@ -1757,10 +1757,10 @@ export function mcxCards(market, date, now, existing = [], { readFuturesSnapshot
 }
 
 /** MCX advisor pass: compute, merge into the store, notify owner (stripped copy to subscribers). */
-export async function runMcxCards(market, { obsPath, date, now, readFuturesSnapshot = null, subscriberChatIds = [], send = null, log = () => {} } = {}) {
+export async function runMcxCards(market, { obsPath, date, now, readFuturesSnapshot = null, readStats = null, subscriberChatIds = [], send = null, log = () => {} } = {}) {
   try {
     const existing = loadObservations(obsPath);
-    const cards = mcxCards(market, date, now, existing, { readFuturesSnapshot, log });
+    const cards = mcxCards(market, date, now, existing, { readFuturesSnapshot, readStats, log });
     if (!cards.length) return { written: 0, cards: [] };
     const merged = saveObservations(obsPath, [...existing, ...cards]);
     for (const card of cards) {

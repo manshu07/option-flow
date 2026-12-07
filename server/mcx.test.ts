@@ -117,8 +117,8 @@ describe('runMcxCards', () => {
     const obsPath = join(dir, 'observations.json');
     try {
       writeFileSync(obsPath, JSON.stringify({ cards: [] }));
-      const first = await runMcxCards(market, { obsPath, date: DATE, now: NOW, readFuturesSnapshot });
-      const second = await runMcxCards(market, { obsPath, date: DATE, now: NOW + 1000, readFuturesSnapshot });
+      const first = await runMcxCards(market, { obsPath, date: DATE, now: NOW, readFuturesSnapshot, readStats });
+      const second = await runMcxCards(market, { obsPath, date: DATE, now: NOW + 1000, readFuturesSnapshot, readStats });
       expect(first.written).toBe(1);
       expect(second.written).toBe(0);
       const saved = JSON.parse(readFileSync(obsPath, 'utf8'));
