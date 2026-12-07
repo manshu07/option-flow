@@ -1,0 +1,14 @@
+symbols graded: 168 · bars: 8471
+baseline fwd30 avg 0.003% · positive 49%
+ALL-9-filters fires: 137 · fwd30 avg 0.071% · positive 57% · win30 57%
+per-filter (true-rate · avg fwd30 when true):
+  rvol: 2748/8471 (32%) · 0.008%
+  macd: 2590/8471 (31%) · 0.001%
+  psar: 4101/8471 (48%) · 0.021%
+  cci: 1704/8471 (20%) · 0.001%
+  rsi: 2125/8471 (25%) · -0.005%
+  adx: 3739/8471 (44%) · 0.008%
+  mfi: 2675/8471 (32%) · 0.008%
+  dayCap: 8465/8471 (100%) · 0.004%
+  hrCap: 8471/8471 (100%) · 0.003%
+Graded on captured futures candles (WS-tick volume) — nothing wired live.
