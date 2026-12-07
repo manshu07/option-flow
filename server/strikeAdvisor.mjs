@@ -1720,6 +1720,12 @@ export function mcxCards(market, date, now, existing = [], { readFuturesSnapshot
     const tgt1 = Number((sp * (1 + dir * favourable.p30 / 100)).toFixed(2));
     const tgt2 = Number((sp * (1 + dir * favourable.p70 / 100)).toFixed(2));
     const sl = Number((sp * (1 - dir * adverse.p85 / 100)).toFixed(2));
+    // NEVER-EVER gate (owner 2026-12-07, after the NATURALGASM 1:0.19 card):
+    // a futures-direct card whose percentile TGT1 pays less than 2× its SL
+    // risk is structurally unprintable — same 1:2 discipline as the option
+    // path above. Tight SL + far TGT1 are both rejected here, never emitted.
+    const rr = Math.abs(tgt1 - sp) / Math.max(Math.abs(sp - sl), 0.05);
+    if (!(rr >= 2)) { log(`advisor mcx: ${symbol} futures-direct RR ${rr.toFixed(2)} < 2 — no card (owner never-ever rule)`); continue; }
     const card = {
       id: key,
       at: now,
