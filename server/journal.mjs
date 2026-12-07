@@ -474,16 +474,25 @@ function formatR(value) {
 }
 
 function summaryFor(date, cards) {
+  // Non-trader friendly (owner 2026-12-07: "non-user ke liye confusing"):
+  // plain-language result lines in Hinglish; trader R values kept inline.
   const targets = cards.filter(card => card.outcome.status === 'tgt1');
   const stops = cards.filter(card => card.outcome.status === 'sl');
   const ambiguous = cards.filter(card => card.outcome.status === 'ambiguous');
   const averageR = targets.length ? targets.reduce((sum, card) => sum + (card.outcome.r ?? 0), 0) / targets.length : null;
-  const header = `📓 JOURNAL ${date}: ${cards.length} resolved — ${targets.length} TGT1 (R ${averageR == null ? '—' : `${formatR(averageR)} avg`}), ${stops.length} SL, ${ambiguous.length} ambiguous`;
-  const lines = cards.slice(0, 5).map(card => {
-    const suffix = card.outcome.status === 'ambiguous' ? ' AMB' : '';
-    return `${card.symbol} ${card.strike}${card.side} ${suffix} R${formatR(card.outcome.r)}`;
-  });
-  if (cards.length > lines.length && lines.length) lines[lines.length - 1] += ` · +${cards.length - lines.length} more`;
+  const prettyDate = date.slice(8) + ' ' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(date.slice(5, 7)) - 1] + ' ' + date.slice(0, 4);
+  let headline;
+  if (!stops.length && !ambiguous.length && targets.length) headline = `सारे ${targets.length} टारगेट पूरे — दिन हरा ✅`;
+  else if (!targets.length && !ambiguous.length && stops.length) headline = `आज सब स्टॉप — दिन लाल ❌`;
+  else headline = `${targets.length} टारगेट ✅ · ${stops.length} स्टॉप ❌ · ${ambiguous.length} साफ नहीं ⚪`;
+  const header = `📓 ${prettyDate} के ${cards.length} trades का नतीजा\n${headline}${targets.length ? ` (औसत ${formatR(averageR)}R)` : ''}`;
+  const lineFor = card => {
+    const emoji = card.outcome.status === 'tgt1' ? '✅' : card.outcome.status === 'sl' ? '❌' : '⚪';
+    const verdict = card.outcome.status === 'tgt1' ? 'टारगेट हिट' : card.outcome.status === 'sl' ? 'स्टॉप लगा' : 'साफ नहीं';
+    return `${emoji} ${card.symbol} ${card.strike}${card.side} — ${verdict} (${formatR(card.outcome.r)}R)`;
+  };
+  const lines = cards.slice(0, 5).map(lineFor);
+  if (cards.length > lines.length && lines.length) lines[lines.length - 1] += `\n… और ${cards.length - lines.length}`;
   return [header, ...lines].join('\n');
 }
 
