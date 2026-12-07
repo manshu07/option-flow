@@ -15,6 +15,7 @@ import { liveRegime, REGIME_LOOKBACK } from './moveRegime.mjs';
 import { pcrForNearSeries } from './pcrHistory.mjs';
 import { scoreStrikes } from './strikeChoice.mjs';
 import { cteForCard } from './cte.mjs';
+import { duplicateDecision, horizonOf } from './duplicateGuard.mjs';
 
 const MOVE_STATS_DIR = join(dirname(fileURLToPath(import.meta.url)), 'data', 'move-stats');
 const LEVEL_GRID_DIR = join(dirname(fileURLToPath(import.meta.url)), 'data', 'level-grid');
@@ -1576,7 +1577,22 @@ export async function runAdvisor(market, { obsPath, watches, now = Date.now(), l
         older.outcome = { ...(older.outcome ?? {}), status: 'superseded', supersededBy: newerSide, supersededAt: Date.now(), note: `Direction flip — ${card.symbol} pe ${newerSide} card active; ye purana thesis superseded (owner never-ever rule)` };
         log(`advisor direction-supersede: ${card.symbol} older ${older.side} ${older.strike ?? ''} card superseded (${newerSide} card active)`);
       }
-      saveObservations(obsPath, [...freshCards, ...existing]);
+      // Same-direction duplicate guard (owner FINAL 2026-12-07, ENRIN swing
+      // case): re-trigger while an OPEN same-direction same-horizon card
+      // exists -> candidate SKIPPED, older card's entry-anchored SL/TGT stay
+      // FROZEN (append-only retrigger note only). A resolved older card
+      // allows the normal new card. Pure policy lives in duplicateGuard.mjs.
+      const keptFresh = [];
+      for (const card of freshCards) {
+        const decision = duplicateDecision(card, existing);
+        if (decision.action === 'allow') { keptFresh.push(card); continue; }
+        const liveCard = decision.existing;
+        if (liveCard) {
+          liveCard.retriggerNotes = [...(liveCard.retriggerNotes ?? []), { at: card.at ?? Date.now(), levelsUnchanged: true }];
+          log(`advisor dup-live: ${card.symbol} ${horizonOf(card)} already open (${new Date(liveCard.at ?? 0).toISOString().slice(0, 10)}) — candidate skipped, levels frozen (owner ruling)`);
+        }
+      }
+      saveObservations(obsPath, [...keptFresh, ...existing]);
       const fresh = freshCards.filter(card => {
         const key = observationKey(card);
         return key && !existingKeys.has(key) && !notified.has(key);
