@@ -13,6 +13,14 @@ MARKER="ORDERFLOW_BACKUP"
 
 # --- find destination -------------------------------------------------------
 DEST="${ORDERFLOW_BACKUP_DIR:-}"
+fail_alert_and_exit() {
+  if [ "$RETRY" != "1" ]; then
+    echo "[$(stamp)] RETRY: transient failure, retrying once..." >> "$LOG"
+    sleep 20
+    exec env ORDERFLOW_RETRY=1 bash "$0"
+  fi
+  exit "$1"
+}
 if [ -z "$DEST" ]; then
   for v in /Volumes/*; do
     name="$(basename "$v")"
@@ -35,14 +43,23 @@ tg() {
 }
 
 stamp() { date '+%Y-%m-%d %H:%M:%S'; }
+RETRY="${ORDERFLOW_RETRY:-0}"
 
+fail_alert_and_exit() {
+  if [ "$RETRY" != "1" ]; then
+    echo "[$(stamp)] RETRY: transient failure, retrying once..." >> "$LOG"
+    sleep 20
+    exec env ORDERFLOW_RETRY=1 bash "$0"
+  fi
+  exit "$1"
+}
 if [ -z "$DEST" ]; then
   echo "[$(stamp)] NO_DRIVE - external backup volume not mounted" >> "$LOG"
   tg "⚠️ Order-flow backup SKIPPED ($(stamp)) — external drive mounted nahi hai. Drive plug karo, 20:00 wala backup khud chal jayega next day (ya drive lagate hi manually: scripts/backupToExternal.sh)"
-  exit 1
+  fail_alert_and_exit 1
 fi
 
-mkdir -p "$DEST" 2>/dev/null || { echo "[$(stamp)] FAIL cannot write $DEST" >> "$LOG"; tg "❌ Backup FAIL — $DEST not writable"; exit 1; }
+mkdir -p "$DEST" 2>/dev/null || { echo "[$(stamp)] FAIL cannot write $DEST" >> "$LOG"; tg "❌ Backup FAIL — $DEST not writable"; fail_alert_and_exit 1; }
 
 # --- backup (incremental rsync; archives are append-only so cheap) ----------
 echo "[$(stamp)] START -> $DEST" > "$LOG"
@@ -73,7 +90,12 @@ DST_SZ=$(du -sk "$DEST/archives/dhan" | cut -f1)
 
 if [ "${FAIL:-0}" = "1" ] || [ "$SRC_ARC" != "$DST_ARC" ]; then
   echo "[$(stamp)] FAIL rsync errors or archive count mismatch (src $SRC_ARC vs dst $DST_ARC)" >> "$LOG"
-  tg "❌ Order-flow backup FAILED ($(stamp)) — drive lagi thi par copy complete nahi hui (archives src=$SRC_ARC dst=$DST_ARC). Log: scripts/backup-last.log"
+  if [ "$RETRY" != "1" ]; then
+    echo "[$(stamp)] RETRY: transient failure (NTFS hiccup class), retrying once after 20s..." >> "$LOG"
+    sleep 20
+    exec env ORDERFLOW_RETRY=1 bash "$0"
+  fi
+  tg "❌ Order-flow backup FAILED ($(stamp)) — retry ke baad bhi complete nahi hui (archives src=$SRC_ARC dst=$DST_ARC). Log: scripts/backup-last.log"
   exit 1
 fi
 
