@@ -56,7 +56,7 @@ describe('Observation card SVG', () => {
     expect(caption).toContain('Bias: <b>bullish</b> · quality <b>82%</b> · strike pick 74%');
     expect(caption).toContain('• Entry ~<b>1003.30</b> · spot 25291.15 (+0.6%)');
     expect(caption).toContain('• Support 25100 PE · Resistance 25200 CE');
-    expect(caption).toContain('PCR 0.87 (−4% 15m)');
+    expect(caption).not.toContain('PCR'); // TG caption: PCR removed (owner: short & smooth)
     expect(caption).toContain('captured-data observation · not advice · final call yours');
     expect(caption).not.toContain('<b>Live</b>');
     expect(caption).not.toContain('ago');
