@@ -503,7 +503,23 @@ function summaryFor(date, cards, allCards = null) {
   };
   const lines = cards.slice(0, 5).map(lineFor);
   if (cards.length > lines.length && lines.length) lines[lines.length - 1] += `\n… और ${cards.length - lines.length}`;
-  return [header, ...lines].join('\n');
+  const out = [header, ...lines].join('\n');
+  // Open (still running) trades of the day — owner 2026-12-07: open cards bhi dikhna chahiye
+  const open = (allCards ?? [])
+    .filter(card => new Date((card.createdAt ?? card.at) + 19_800_000).toISOString().slice(0, 10) === date)
+    .filter(card => !card.outcome || card.outcome.status === 'open' || !Number.isFinite(card.outcome.computedAt));
+  if (open.length) {
+    const openLines = open.slice(0, 4).map(card => {
+      const cur = Number(card.outcome?.closePremium);
+      const from = Number(card.entry);
+      const curTxt = Number.isFinite(cur) && Number.isFinite(from) ? ` · abhi ${cur.toFixed(2)} (${fmtPts(cur - from)})` : Number.isFinite(from) ? ` · buy ${from.toFixed(2)}` : '';
+      const stopTxt = Number.isFinite(Number(card.sl)) ? ` · SL ${Number(card.sl).toFixed(2)}` : '';
+      return `⏳ ${card.symbol} ${card.strike}${card.side} — चल रहा है${curTxt}${stopTxt}`;
+    });
+    out.push(`\n⏳ अभी चल रहे ${open.length} trades:` + (openLines.length ? '\n' + openLines.join('\n') : ''));
+    if (open.length > openLines.length) out[out.length - 1] += `\n… और ${open.length - openLines.length}`;
+  }
+  return out;
 }
 
 function emptyOpen(card, snapshots, now) {
