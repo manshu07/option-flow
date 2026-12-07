@@ -1552,6 +1552,30 @@ export async function runAdvisor(market, { obsPath, watches, now = Date.now(), l
           catch { /* leave without a label rather than fake one */ }
         }
       }
+      // Direction-supersede guard (owner never-ever 2026-12-07): ek symbol pe
+      // do OPPOSITE-side live cards kabhi nahi rah sakte. Jab dono taraf
+      // live mile, PURANA thesis superseded-close hota hai (history kept,
+      // delete nahi) aur nayaa active rehta hai. Har pass pe chalta hai —
+      // purane conflicts bhi isi se clean hote hain, structurally.
+      const liveBySym = new Map();
+      for (const card of [...freshCards, ...existing]) {
+        if (!card?.symbol) continue;
+        const o = card.outcome;
+        const live = !o || o.status === 'open';
+        if (!live) continue;
+        const dir = (card.side === 'CE' || card.bias === 'bullish') ? 1 : (card.side === 'PE' || card.bias === 'bearish') ? -1 : null;
+        if (dir == null) continue;
+        const prior = liveBySym.get(card.symbol);
+        if (!prior) { liveBySym.set(card.symbol, { card, dir }); continue; }
+        if (prior.dir === dir) {
+          if ((card.at ?? 0) > (prior.card.at ?? 0)) liveBySym.set(card.symbol, { card, dir });
+          continue;
+        }
+        const older = (card.at ?? 0) <= (prior.card.at ?? 0) ? card : prior.card;
+        const newerSide = older === card ? (prior.dir > 0 ? 'bullish' : 'bearish') : (dir > 0 ? 'bullish' : 'bearish');
+        older.outcome = { ...(older.outcome ?? {}), status: 'superseded', supersededBy: newerSide, supersededAt: Date.now(), note: `Direction flip — ${card.symbol} pe ${newerSide} card active; ye purana thesis superseded (owner never-ever rule)` };
+        log(`advisor direction-supersede: ${card.symbol} older ${older.side} ${older.strike ?? ''} card superseded (${newerSide} card active)`);
+      }
       saveObservations(obsPath, [...freshCards, ...existing]);
       const fresh = freshCards.filter(card => {
         const key = observationKey(card);
