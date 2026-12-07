@@ -1,13 +1,15 @@
-ENTRY TIMING SHADOW — 2026-11-18..2026-12-07 (309 cards)
+ENTRY TIMING SHADOW — 2026-11-18..2026-12-07 (311 cards)
 EARLY: 48 cards | resolved 34 | win 4 (12%) | median delta 5min
 ON-TIME: 66 cards | resolved 56 | win 6 (11%) | median delta 37min
 LATE: 98 cards | resolved 54 | win 10 (19%) | median delta 155min
-no-trigger: 97 cards | resolved 50 | win 0 (0%) | median delta —min
+no-trigger: 99 cards | resolved 55 | win 0 (0%) | median delta —min
 
 per-card:
+  2026-12-07 IDFCFIRSTB   no-trigger delta=— status=open
+  2026-12-07 BAJAJFINSV   no-trigger delta=— status=open
   2026-12-07 ENRIN        no-trigger delta=— status=open
   2026-12-07 LAURUSLABS   no-trigger delta=— status=open
-  2026-12-07 GAIL         no-trigger delta=— status=open
+  2026-12-07 GAIL         no-trigger delta=— status=tgt1
   2026-12-07 JUBLFOOD     no-trigger delta=— status=open
   2026-12-07 BOSCHLTD     no-trigger delta=— status=open
   2026-12-07 SONACOMS     no-trigger delta=— status=open
@@ -17,10 +19,10 @@ per-card:
   2026-12-07 KALYANKJIL   no-trigger delta=— status=open
   2026-12-07 RBLBANK      no-trigger delta=— status=open
   2026-12-07 ANGELONE     no-trigger delta=— status=open
-  2026-12-07 BAJAJ-AUTO   no-trigger delta=— status=open
+  2026-12-07 BAJAJ-AUTO   no-trigger delta=— status=eod
   2026-12-07 KPITTECH     no-trigger delta=— status=tgt1
   2026-12-07 WIPRO        no-trigger delta=— status=open
-  2026-12-07 LODHA        no-trigger delta=— status=open
+  2026-12-07 LODHA        no-trigger delta=— status=tgt1
   2026-12-07 CROMPTON     no-trigger delta=— status=open
   2026-12-04 ASTRAL       no-trigger delta=— status=open
   2026-12-04 GLENMARK     no-trigger delta=— status=open
@@ -31,7 +33,7 @@ per-card:
   2026-12-04 HINDUNILVR   no-trigger delta=— status=open
   2026-12-04 HCLTECH      no-trigger delta=— status=open
   2026-12-04 PNB          no-trigger delta=— status=open
-  2026-12-04 IDFCFIRSTB   no-trigger delta=— status=open
+  2026-12-04 IDFCFIRSTB   no-trigger delta=— status=superseded
   2026-12-04 CANBK        no-trigger delta=— status=open
   2026-12-04 PNBHOUSING   no-trigger delta=— status=open
   2026-12-04 CROMPTON     no-trigger delta=— status=superseded
@@ -232,7 +234,7 @@ per-card:
   2026-11-19 KEI          LATE       delta=112 status=open
   2026-11-19 GODREJCP     LATE       delta=105 status=open
   2026-11-19 AMBER        LATE       delta=99 status=open
-  2026-11-19 BAJAJFINSV   no-trigger delta=— status=open
+  2026-11-19 BAJAJFINSV   no-trigger delta=— status=superseded
   2026-11-19 BHARATFORG   LATE       delta=63 status=open
   2026-11-19 BAJAJ-AUTO   no-trigger delta=— status=open
   2026-11-19 IREDA        ON-TIME    delta=51 status=tgt1
