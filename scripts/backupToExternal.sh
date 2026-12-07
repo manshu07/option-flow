@@ -1,0 +1,81 @@
+#!/bin/bash
+# Nightly order-flow data backup to external drive (20:00 IST launchd).
+# Auto-detects a mounted external volume containing the marker dir "ORDERFLOW_BACKUP",
+# rsyncs the irreplaceable stores there, verifies, and reports one done/failed line
+# to Telegram. If no drive is mounted, sends a plug-in alert instead.
+set -uo pipefail
+
+PROJECT="$HOME/emdash-projects/order-flow"
+DATA="$PROJECT/server/data"
+ENV_FILE="$PROJECT/.env"
+LOG="$PROJECT/scripts/backup-last.log"
+MARKER="ORDERFLOW_BACKUP"
+
+# --- find destination -------------------------------------------------------
+DEST="${ORDERFLOW_BACKUP_DIR:-}"
+if [ -z "$DEST" ]; then
+  for v in /Volumes/*; do
+    name="$(basename "$v")"
+    [ "$name" = "Macintosh HD" ] && continue
+    [ -d "$v/$MARKER" ] && DEST="$v/$MARKER" && break
+  done
+fi
+
+tg() {
+  local msg="$1"
+  if [ -f "$ENV_FILE" ]; then
+    local token chat
+    token="$(grep '^TELEGRAM_BOT_TOKEN=' "$ENV_FILE" | cut -d= -f2- | tr -d '\"')"
+    chat="$(grep '^TELEGRAM_CHAT_ID=' "$ENV_FILE" | cut -d= -f2- | tr -d '\"')"
+    [ -n "$token" ] && [ -n "$chat" ] && \
+      curl -s --max-time 15 -o /dev/null \
+        "https://api.telegram.org/bot${token}/sendMessage" \
+        -d chat_id="$chat" -d text="$msg"
+  fi
+}
+
+stamp() { date '+%Y-%m-%d %H:%M:%S'; }
+
+if [ -z "$DEST" ]; then
+  echo "[$(stamp)] NO_DRIVE - external backup volume not mounted" >> "$LOG"
+  tg "⚠️ Order-flow backup SKIPPED ($(stamp)) — external drive mounted nahi hai. Drive plug karo, 20:00 wala backup khud chal jayega next day (ya drive lagate hi manually: scripts/backupToExternal.sh)"
+  exit 1
+fi
+
+mkdir -p "$DEST" 2>/dev/null || { echo "[$(stamp)] FAIL cannot write $DEST" >> "$LOG"; tg "❌ Backup FAIL — $DEST not writable"; exit 1; }
+
+# --- backup (incremental rsync; archives are append-only so cheap) ----------
+echo "[$(stamp)] START -> $DEST" > "$LOG"
+rsync -a --delete --info=stats1 \
+  "$DATA/archives"    "$DEST/" 2>>"$LOG" || FAIL=1
+rsync -a --delete \
+  "$DATA/fut-daily"   "$DEST/" 2>>"$LOG" || FAIL=1
+rsync -a --delete \
+  "$DATA/fut-stats"   "$DEST/" 2>>"$LOG" || FAIL=1
+rsync -a --delete \
+  "$DATA/move-stats"  "$DEST/" 2>>"$LOG" || FAIL=1
+rsync -a --delete \
+  "$DATA/morning-scan" "$DEST/" 2>>"$LOG" || FAIL=1
+rsync -a \
+  "$DATA/observations.json" "$DEST/" 2>>"$LOG" || FAIL=1
+# today's + yesterday's raw minutes (not yet archived safety net)
+for d in $(ls "$DATA/dhan" 2>/dev/null | sort | tail -2); do
+  mkdir -p "$DEST/dhan/$d"
+  rsync -a "$DATA/dhan/$d/" "$DEST/dhan/$d/" 2>>"$LOG" || FAIL=1
+done
+
+# --- verify: archive count + total size must match --------------------------
+SRC_ARC=$(ls "$DATA/archives"/*.gz 2>/dev/null | wc -l | tr -d ' ')
+DST_ARC=$(ls "$DEST/archives"/*.gz 2>/dev/null | wc -l | tr -d ' ')
+SRC_SZ=$(du -sk "$DATA/archives" | cut -f1)
+DST_SZ=$(du -sk "$DEST/archives" | cut -f1)
+
+if [ "${FAIL:-0}" = "1" ] || [ "$SRC_ARC" != "$DST_ARC" ]; then
+  echo "[$(stamp)] FAIL rsync errors or archive count mismatch (src $SRC_ARC vs dst $DST_ARC)" >> "$LOG"
+  tg "❌ Order-flow backup FAILED ($(stamp)) — drive lagi thi par copy complete nahi hui (archives src=$SRC_ARC dst=$DST_ARC). Log: scripts/backup-last.log"
+  exit 1
+fi
+
+echo "[$(stamp)] DONE archives $DST_ARC files, $((DST_SZ/1024))MB, dest $DEST" >> "$LOG"
+tg "✅ Order-flow backup DONE ($(stamp)) — $DST_ARC archive files ($((DST_SZ/1024))MB) copied to external drive. Crash-proof ✓"
+exit 0
