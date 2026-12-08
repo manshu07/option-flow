@@ -917,7 +917,10 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
   // Per-stock DNA cap (owner 2026-12-08, GODREJPROP: global 8% uske p85 se bhi
   // upar tha — sirf 12.2% windows reach karte hain). Cap = min(global, stock ka
   // apna 70th/85th-percentile 5-day reach from fut-daily history).
-  const dna = (() => {
+  // Owner 2026-12-08: "DNA mat kro kisi me bhi. abhi hum sure nahi he" —
+  // per-stock DNA cap is SHELVED (env ADVISOR_DNA_CAP=1 to re-enable once the
+  // reach-rate numbers earn trust). Global caps + chain-print guard stand.
+  const dna = process.env.ADVISOR_DNA_CAP === '1' ? (() => {
     let cached = writerOiDnaCache.get(card.symbol);
     if (cached !== undefined) return cached;
     let dna = null;
@@ -935,7 +938,7 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
     } catch { /* no fut-daily -> global caps stand */ }
     writerOiDnaCache.set(card.symbol, dna);
     return dna;
-  })();
+  })() : null;
   const cap1 = dna ? Math.min(FIB_MAX_T1_PCT, dna.p70) : FIB_MAX_T1_PCT;
   const cap2 = dna ? Math.min(FIB_MAX_T2_PCT, dna.p85) : FIB_MAX_T2_PCT;
   const fibPair = (() => {
