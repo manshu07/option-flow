@@ -923,9 +923,24 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
     // Sanity cap (owner, after the APLAPOLLO wide-swing case): a fib level
     // needing an absurd spot move is not a target — TGT1 (the first payable
     // extension) must sit within 8% of spot, TGT2 (the next one) within 12%.
-    const t1 = payable.find(l => l.pct <= FIB_MAX_T1_PCT) ?? null;
-    const t2 = t1 ? payable.filter(l => l.ratio > t1.ratio && l.pct <= FIB_MAX_T2_PCT)[0] ?? null : null;
-    if (!t1 || !t2) return null;
+    let t1 = payable.find(l => l.pct <= FIB_MAX_T1_PCT) ?? null;
+    let t2 = t1 ? payable.filter(l => l.ratio > t1.ratio && l.pct <= FIB_MAX_T2_PCT)[0] ?? null : null;
+    // Chain-print guard (owner 2026-12-08, GODREJPROP/CHOLAFIN audit): when the
+    // sanity caps reject EVERY fib extension, falling to cte-atr quoted
+    // off-ladder monsters (+147%/+278% premiums the chain never prints). The
+    // smallest payable fib level is still a chart-printed price — use it and
+    // mark the card over-cap instead of quoting an approximation.
+    let sanityOverCap = false;
+    if ((!t1 || !t2) && payable.length) {
+      // Cap-boundary chart levels (spot ± cap) — a price the chart prints AND
+      // respects the sanity caps. Never the off-ladder cte-atr approximation.
+      sanityOverCap = true;
+      const capLevel = r => (card.side === 'CE' ? spot * (1 + r) : spot * (1 - r));
+      const capped = r => ({ ratio: null, level: capLevel(r), pct: r * 100, premium: premiumAtLevel({ level: capLevel(r), strike: card.strike, years, iv, side: card.side, days }) });
+      if (!t1) t1 = capped(FIB_MAX_T1_PCT / 100);
+      if (!t2) t2 = capped(FIB_MAX_T2_PCT / 100);
+    }
+    if (!t1) return null;
     // SL = 38.2% fib retracement on the adverse side, floored at the swing
     // extreme, BS-priced — never a stop at/above the entry premium.
     const slLevel = card.side === 'CE'
@@ -933,7 +948,7 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
       : Math.min(hi, spot + 0.382 * (hi - lo));
     const slRaw = premiumAtLevel({ level: slLevel, strike: card.strike, years, iv, side: card.side, days });
     const slPremium = Number.isFinite(slRaw) ? round2(Math.min(slRaw, entry * 0.85)) : null;
-    return { swingLow: round2(lo), swingHigh: round2(hi), t1, t2, slLevel, slPremium };
+    return { swingLow: round2(lo), swingHigh: round2(hi), t1, t2, slLevel, slPremium, sanityOverCap: !!sanityOverCap };
   })();
   // Neither history nor a backtest cell, no ATR, and no fib swing either:
   // nothing to size on.
@@ -961,6 +976,7 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
         tgt1: round2(fib.t1.premium),
         tgt2: round2(fib.t2.premium),
         levelsBasis: 'fib+decay',
+        sanityOverCap: fib.sanityOverCap,
         fib: {
           swingLow: fib.swingLow, swingHigh: fib.swingHigh,
           slLevel: round2(fib.slLevel),

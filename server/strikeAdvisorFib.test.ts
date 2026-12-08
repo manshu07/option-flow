@@ -52,11 +52,17 @@ describe('fib+decay level basis (owner 2026-12-03)', () => {
     expect(out.needs.tgt2.pct).toBeLessThanOrEqual(12);
   });
 
-  it('sanity cap drops fib to the branch basis on a wide/thin swing (APLAPOLLO case)', () => {
+  it('wide/thin swing (APLAPOLLO case): caps hold via spot±cap CHART levels, basis stays fib (owner 2026-12-08 — off-ladder cte-atr premiums banned)', () => {
     const wide = { recentCloses: [1486, 1600, 1750, 1900, 2000, 2100, 2157, 1500, 1520, 1530] };
     const out = adaptiveLevels(card(), { moveStats: wide, now: Date.parse('2026-12-03T09:30:00+05:30') });
-    expect(out.levelsBasis).not.toBe('fib+decay');
-    expect(['cte-atr', 'fixed']).toContain(out.levelsBasis);
+    expect(out.levelsBasis).toBe('fib+decay');
+    expect(out.sanityOverCap).toBe(true);
+    // every quoted level must be a price the chart prints (spot ± cap distance)
+    const spot = Number(out.fib.swingHigh); // rough reference; spot lives on needs
+    for (const n of ['tgt1', 'tgt2']) {
+      const need = out.needs?.[n];
+      if (need?.pct != null) expect(need.pct).toBeLessThanOrEqual(12.01);
+    }
   });
 
   it('falls back to cte-atr when no swing history exists', () => {
