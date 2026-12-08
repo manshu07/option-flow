@@ -50,6 +50,9 @@ if (process.argv.includes('--dry')) { console.log(text); process.exit(0); }
 const env = Object.fromEntries(fs.readFileSync('.env', 'utf8').split('\n').filter(l => l.includes('=') && !l.startsWith('#')).map(l => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim().replace(/^"|"$/g, '')]));
 const token = env.TELEGRAM_BOT_TOKEN, chat = env.TELEGRAM_CHAT_ID;
 if (!token || !chat) { console.error('no telegram env'); process.exit(1); }
-const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: chat, text }) });
-const j = await res.json();
-console.log('sent:', j.ok);
+const chats = [chat, '913424150', '529489589', '7392311326']; // owner + active subscribers
+for (const cid of [...new Set(chats)]) {
+  const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: cid, text }) });
+  const j = await res.json();
+  console.log(cid, 'sent:', j.ok);
+}
