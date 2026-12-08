@@ -1302,6 +1302,11 @@ export async function runAdvisor(market, { obsPath, watches, now = Date.now(), l
         card.writerOiUnwinding = oiTrend; // unwind = wall dissolving = premium free (ATHER case)
       }
     }
+    // TGT2 removal (owner 2026-12-08: 'tgt2 rare honge, 150%+ hote he' —
+    // measured 1/85 historical hit). Cards are TGT1-only; continuation exits
+    // are the CTE-trail advisory's job. ADVISOR_TGT2=1 restores the old target.
+    const TGT2_ON = process.env.ADVISOR_TGT2 === '1';
+    if (!TGT2_ON) for (const card of modelCards) card.tgt2 = null;
     // Code-computed early grabs ride alongside the model's cards. They reuse
     // the same session PCR history, futures slope and live regime as pricing.
     const existingForDedupe = loadObservations(obsPath);
