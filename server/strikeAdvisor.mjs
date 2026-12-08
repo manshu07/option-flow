@@ -16,6 +16,7 @@ import { pcrForNearSeries } from './pcrHistory.mjs';
 import { scoreStrikes } from './strikeChoice.mjs';
 import { cteForCard } from './cte.mjs';
 import { duplicateDecision, horizonOf } from './duplicateGuard.mjs';
+import { recordLegOi, writerOiTrend } from './writerOiTrack.mjs';
 
 const MOVE_STATS_DIR = join(dirname(fileURLToPath(import.meta.url)), 'data', 'move-stats');
 const LEVEL_GRID_DIR = join(dirname(fileURLToPath(import.meta.url)), 'data', 'level-grid');
@@ -1226,6 +1227,30 @@ export async function runAdvisor(market, { obsPath, watches, now = Date.now(), l
       pcrShift: pcrShiftAtCard(card.symbol),
     });
     const modelCards = decisions.cards.map(withPcrContext);
+    // Writer-OI lesson (owner 2026-12-08, ATHER vs CHOLAFIN hit-speed): the
+    // traded strike's OWN OI path predicts premium speed — flat/falling OI =
+    // no writers = premium runs free; rising OI = writers building the wall
+    // and suppressing premium. Record each pass's leg OI, then tag cards whose
+    // strike OI is building fast and penalize quality (sinks in the daily cap).
+    const legOiOf = card => {
+      const series = seriesFor(card.symbol);
+      const side = String(card.side ?? '').toUpperCase() === 'PE' ? 1 : 0;
+      const row = (series?.r ?? []).find(r => Number(r[0]) === Number(card.strike) && ((r[1] === 1) === (side === 1)));
+      return Number.isFinite(row?.[4]) ? Number(row[4]) : null;
+    };
+    const WRITER_OI_RISE_PCT = Number(process.env.WRITER_OI_RISE_PCT ?? 20);
+    for (const card of modelCards) {
+      const legOi = legOiOf(card);
+      if (Number.isFinite(legOi)) recordLegOi(card.symbol, card.strike, card.side, legOi, now);
+      const oiTrend = writerOiTrend(card.symbol, card.strike, card.side, now);
+      if (oiTrend && oiTrend.ratePct >= WRITER_OI_RISE_PCT) {
+        card.writerOiRising = oiTrend;
+        if (Number.isFinite(card.quality)) card.quality = Math.max(0, +(card.quality - 0.25).toFixed(2));
+        log(`advisor writer-oi: ${card.symbol} ${card.strike}${card.side} OI ${oiTrend.ratePct >= 0 ? '+' : ''}${oiTrend.ratePct}% in ${oiTrend.lagMin}min (${oiTrend.from}→${oiTrend.to}) — writers defending, quality −0.25 (hit-speed lesson 2026-12-08)`);
+      } else if (oiTrend && oiTrend.ratePct <= -10) {
+        card.writerOiUnwinding = oiTrend; // unwind = wall dissolving = premium free (ATHER case)
+      }
+    }
     // Code-computed early grabs ride alongside the model's cards. They reuse
     // the same session PCR history, futures slope and live regime as pricing.
     const existingForDedupe = loadObservations(obsPath);
