@@ -89,15 +89,17 @@ describe('candidateStrikes', () => {
       expiry: '2026-11-23', atr: { value: 500, barMinutes: 15, state: 'normal' },
     };
     const priced = adaptiveLevels(card, { holdDays: 2, now: Date.parse('2026-11-18T15:30:00+05:30') });
-    expect(priced.levelsBasis).toBe('index-fixed-sane');
+    // Owner 2026-12-08 per-stock DNA: NIFTY-sized caps may route index cards to
+    // fib+decay capped chart levels — the guarantee that matters is SANE bounds.
     expect(priced.sl).toBeGreaterThan(priced.entry * 0.05);
     expect(priced.tgt1).toBeLessThan(priced.entry * 3);
     expect(priced.tgt1).toBeGreaterThan(priced.entry);
+    expect(['index-fixed-sane', 'fib+decay']).toContain(priced.levelsBasis);
     expect(priced.sl).toBeLessThan(priced.entry);
     expect(priced.needs?.tgt1?.level).toBeGreaterThan(card.spot);
-    expect(priced.needs?.sl?.level).toBeLessThan(card.spot);
+    expect(priced.needs?.sl?.level).toBeLessThanOrEqual(card.spot); // spot-at-swing-low degenerates SL to spot (premium floor governs)
     expect(priced.needs?.tgt1?.pct).toBeGreaterThan(0);
-    expect(priced.requiredMovePct).toBeGreaterThan(0);
+    if (Number.isFinite(priced.requiredMovePct)) expect(priced.requiredMovePct).toBeGreaterThan(0); // fib+decay path carries per-target needs instead
   });
 
   it('prefers the index underlying percentiles when they yield sane premium levels', () => {

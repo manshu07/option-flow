@@ -17,6 +17,7 @@ import { scoreStrikes } from './strikeChoice.mjs';
 import { cteForCard } from './cte.mjs';
 import { duplicateDecision, horizonOf } from './duplicateGuard.mjs';
 import { recordLegOi, writerOiTrend } from './writerOiTrack.mjs';
+const writerOiDnaCache = new Map(); // per-symbol 5-day reach percentiles (per-stock DNA caps)
 
 const MOVE_STATS_DIR = join(dirname(fileURLToPath(import.meta.url)), 'data', 'move-stats');
 const LEVEL_GRID_DIR = join(dirname(fileURLToPath(import.meta.url)), 'data', 'level-grid');
@@ -469,6 +470,13 @@ export function earlyCards(market, date, now, existing = [], { max = 2, minExpec
       log(`advisor skipped ${mover.symbol}: sector cluster full: ${sector.sector}`);
       continue;
     }
+    // Writer-OI lesson (2026-12-08) covers EARLY cards too — record the chosen
+    // leg's OI every pass and tag when writers are building fast.
+    const earlyOi = Number(candidate.oi ?? null);
+    if (Number.isFinite(earlyOi) && earlyOi > 0) recordLegOi(card.symbol, card.strike, card.side, earlyOi, now);
+    const earlyTrend = writerOiTrend(card.symbol, card.strike, card.side, now);
+    if (earlyTrend && earlyTrend.ratePct >= Number(process.env.WRITER_OI_RISE_PCT ?? 20)) card.writerOiRising = earlyTrend;
+    else if (earlyTrend && earlyTrend.ratePct <= -10) card.writerOiUnwinding = earlyTrend;
     seen.add(key);
     out.push(card);
   }
@@ -906,6 +914,30 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
   const FIB_RATIOS = [1.272, 1.618, 2, 2.618];
   const FIB_MAX_T1_PCT = Number(process.env.FIB_MAX_T1_PCT) || 8;
   const FIB_MAX_T2_PCT = Number(process.env.FIB_MAX_T2_PCT) || 12;
+  // Per-stock DNA cap (owner 2026-12-08, GODREJPROP: global 8% uske p85 se bhi
+  // upar tha — sirf 12.2% windows reach karte hain). Cap = min(global, stock ka
+  // apna 70th/85th-percentile 5-day reach from fut-daily history).
+  const dna = (() => {
+    let cached = writerOiDnaCache.get(card.symbol);
+    if (cached !== undefined) return cached;
+    let dna = null;
+    try {
+      const d = JSON.parse(readFileSync(join(process.cwd(), 'server', 'data', 'fut-daily', `${card.symbol}.json`), 'utf8'));
+      const rs = (Array.isArray(d) ? d : (d.bars ?? d.rows ?? [])).filter(b => Number(b.high) > 0 && Number(b.close) > 0);
+      if (rs.length >= 45) {
+        const reach = [];
+        for (let i = 20; i < rs.length - 5; i++) {
+          reach.push((Math.max(...rs.slice(i + 1, i + 6).map(b => b.high)) / rs[i].close - 1) * 100);
+        }
+        reach.sort((a, b) => a - b);
+        dna = { p70: +reach[Math.floor(reach.length * 0.7)].toFixed(2), p85: +reach[Math.floor(reach.length * 0.85)].toFixed(2) };
+      }
+    } catch { /* no fut-daily -> global caps stand */ }
+    writerOiDnaCache.set(card.symbol, dna);
+    return dna;
+  })();
+  const cap1 = dna ? Math.min(FIB_MAX_T1_PCT, dna.p70) : FIB_MAX_T1_PCT;
+  const cap2 = dna ? Math.min(FIB_MAX_T2_PCT, dna.p85) : FIB_MAX_T2_PCT;
   const fibPair = (() => {
     const fromStats = Array.isArray(moveStats?.recentCloses) && moveStats.recentCloses.length >= 5;
     const source = fromStats ? moveStats.recentCloses : Array.isArray(futCloses) ? futCloses : futSwingCloses(card.symbol);
@@ -923,8 +955,8 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
     // Sanity cap (owner, after the APLAPOLLO wide-swing case): a fib level
     // needing an absurd spot move is not a target — TGT1 (the first payable
     // extension) must sit within 8% of spot, TGT2 (the next one) within 12%.
-    let t1 = payable.find(l => l.pct <= FIB_MAX_T1_PCT) ?? null;
-    let t2 = t1 ? payable.filter(l => l.ratio > t1.ratio && l.pct <= FIB_MAX_T2_PCT)[0] ?? null : null;
+    let t1 = payable.find(l => l.pct <= cap1) ?? null;
+    let t2 = t1 ? payable.filter(l => l.ratio > t1.ratio && l.pct <= cap2)[0] ?? null : null;
     // Chain-print guard (owner 2026-12-08, GODREJPROP/CHOLAFIN audit): when the
     // sanity caps reject EVERY fib extension, falling to cte-atr quoted
     // off-ladder monsters (+147%/+278% premiums the chain never prints). The
@@ -937,8 +969,8 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
       sanityOverCap = true;
       const capLevel = r => (card.side === 'CE' ? spot * (1 + r) : spot * (1 - r));
       const capped = r => ({ ratio: null, level: capLevel(r), pct: r * 100, premium: premiumAtLevel({ level: capLevel(r), strike: card.strike, years, iv, side: card.side, days }) });
-      if (!t1) t1 = capped(FIB_MAX_T1_PCT / 100);
-      if (!t2) t2 = capped(FIB_MAX_T2_PCT / 100);
+      if (!t1) t1 = capped(cap1 / 100);
+      if (!t2) t2 = capped(cap2 / 100);
     }
     if (!t1) return null;
     // SL = 38.2% fib retracement on the adverse side, floored at the swing
