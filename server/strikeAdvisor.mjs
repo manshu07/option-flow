@@ -976,6 +976,17 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
       if (!t2) t2 = capped(cap2 / 100);
     }
     if (!t1) return null;
+    // Realistic TGT2 (owner 2026-12-08, measured 3597 TGT1-class hits across
+    // 25 symbols 2025+): median continuation beyond the TGT1 level is +1.62%
+    // (~50% of TGT1-hit cases) vs the old ratio/p85 TGT2 that hit 1/85.
+    // TGT2 = TGT1 level x 1.0162 — chart-printable, BS-priced net of decay.
+    const EXT = Number(process.env.ADVISOR_TGT2_EXT ?? 1.62);
+    if (t1?.level) {
+      const dir = String(card.side ?? '').toUpperCase() === 'PE' ? -1 : 1;
+      const lvl2 = t1.level * (1 + dir * EXT / 100);
+      const prem2 = round2(premiumAtLevel({ level: lvl2, strike: card.strike, years, iv, side: card.side, days }));
+      t2 = { ratio: null, level: Math.round(lvl2 * 20) / 20, pct: +(((lvl2 / spot) - 1) * 100).toFixed(1), premium: prem2 };
+    }
     // SL = 38.2% fib retracement on the adverse side, floored at the swing
     // extreme, BS-priced — never a stop at/above the entry premium.
     const slLevel = card.side === 'CE'
@@ -1306,7 +1317,7 @@ export async function runAdvisor(market, { obsPath, watches, now = Date.now(), l
     // measured 1/85 historical hit). Cards are TGT1-only; continuation exits
     // are the CTE-trail advisory's job. ADVISOR_TGT2=1 restores the old target.
     const TGT2_ON = process.env.ADVISOR_TGT2 === '1';
-    if (!TGT2_ON) for (const card of modelCards) card.tgt2 = null;
+    // TGT2 = realistic continuation level (see fibPair) — no static strip needed.
     // Code-computed early grabs ride alongside the model's cards. They reuse
     // the same session PCR history, futures slope and live regime as pricing.
     const existingForDedupe = loadObservations(obsPath);
