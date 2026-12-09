@@ -976,6 +976,11 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
       if (!t2) t2 = capped(cap2 / 100);
     }
     if (!t1) return null;
+    // TGT3 (owner 2026-12-09 option a): fib 2.618 extension — BS-priced at the
+    // horizon-scaled swing level. Consumer nulls it for intraday lanes.
+    const t3Level = level(2.618);
+    const t3Premium = round2(premiumAtLevel({ level: t3Level, strike: card.strike, years, iv, side: card.side, days }));
+    const t3 = { ratio: 2.618, level: round2(t3Level), pct: round2(Math.abs(t3Level - spot) / spot * 100), premium: t3Premium };
     // Realistic TGT2 (owner 2026-12-08, measured 3597 TGT1-class hits across
     // 25 symbols 2025+): median continuation beyond the TGT1 level is +1.62%
     // (~50% of TGT1-hit cases) vs the old ratio/p85 TGT2 that hit 1/85.
@@ -994,7 +999,7 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
       : Math.min(hi, spot + 0.382 * (hi - lo));
     const slRaw = premiumAtLevel({ level: slLevel, strike: card.strike, years, iv, side: card.side, days });
     const slPremium = Number.isFinite(slRaw) ? round2(Math.min(slRaw, entry * 0.85)) : null;
-    return { swingLow: round2(lo), swingHigh: round2(hi), t1, t2, slLevel, slPremium, sanityOverCap: !!sanityOverCap };
+    return { swingLow: round2(lo), swingHigh: round2(hi), t1, t2, t3, slLevel, slPremium, sanityOverCap: !!sanityOverCap };
   })();
   // Neither history nor a backtest cell, no ATR, and no fib swing either:
   // nothing to size on.
@@ -1022,11 +1027,16 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
       if (fib.t1.premium <= entry * 1.02) {
         return { ...card, levelsBasis: 'no-valid-target', needs: null };
       }
+      // TGT3 (owner 2026-12-09 option a): fib 2.618 extension — swing/positional
+      // lanes only. Intraday cards quote TGT1/TGT2 (2.618 = p95+ lottery).
+      const horizon = typeof card.horizon === 'string' ? card.horizon : 'intraday';
+      const tgt3 = horizon !== 'intraday' && Number.isFinite(fib.t3?.premium) && fib.t3.premium > 0 ? round2(fib.t3.premium) : null;
       return {
         ...card,
         sl: fibSl,
         tgt1: round2(fib.t1.premium),
         tgt2: round2(fib.t2.premium),
+        tgt3,
         levelsBasis: 'fib+decay',
         sanityOverCap: fib.sanityOverCap,
         fib: {
@@ -1034,11 +1044,13 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
           slLevel: round2(fib.slLevel),
           tgt1Ratio: fib.t1.ratio, tgt2Ratio: fib.t2.ratio,
           tgt1Spot: round2(fib.t1.level), tgt2Spot: round2(fib.t2.level),
+          tgt3Spot: fib.t3 ? round2(fib.t3.level) : null,
         },
         needs: {
           sl: fib.slLevel != null ? fibNeeds(fib.slLevel) : null,
           tgt1: fibNeeds(fib.t1.level),
           tgt2: fibNeeds(fib.t2.level),
+          tgt3: tgt3 != null && fib.t3 ? fibNeeds(fib.t3.level) : null,
         },
         // Horizon lanes (dbc7ab4) read this field — without it every fib card
         // collapsed into the intraday lane even on a swing hold (2026-12-03).
