@@ -1016,6 +1016,12 @@ function computeAdaptiveLevels(card, { holdDays = Number(process.env.ADVISOR_HOL
     // fib SL: 38.2% retracement premium; ATR stop only when the ATR warmed.
     const fibSl = fib?.slPremium != null ? fib.slPremium : Number.isFinite(horizonAtr) ? priced(-slMove) : null;
     if (fib) {
+      // Entry-guard (LAURUSLABS/CHOLAFIN class, owner 2026-12-09): when the
+      // realistic reach (p70) cannot lift the premium back above entry, the
+      // card has no valid target — quote none, never a below-entry TGT1.
+      if (fib.t1.premium <= entry * 1.02) {
+        return { ...card, levelsBasis: 'no-valid-target', needs: null };
+      }
       return {
         ...card,
         sl: fibSl,
@@ -1529,7 +1535,7 @@ export async function runAdvisor(market, { obsPath, watches, now = Date.now(), l
     for (const card of dedupeObservations(cards)) {
       for (const lane of HORIZON_LANES) {
         const variant = adaptiveLevels(card, { now, moveStats: loadMoveStats(MOVE_STATS_DIR, card.symbol), levelGrid: loadLevelGrid(LEVEL_GRID_DIR, card.symbol), holdDays: lane.holdDays });
-        if (variant.levelsBasis === 'no-edge' || variant.levelsBasis === 'decay-too-heavy') continue;
+        if (variant.levelsBasis === 'no-edge' || variant.levelsBasis === 'decay-too-heavy' || variant.levelsBasis === 'no-valid-target') continue;
         laneCandidates.push(variant);
       }
     }
