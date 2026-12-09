@@ -81,7 +81,7 @@ const print = (a) => {
 if (ONLY) {
   const d = JSON.parse(fs.readFileSync(path.join(root, 'server', 'data', 'dhan', DATE, 'futures', `${ONLY}.json`), 'utf8'));
   const dd = JSON.parse(fs.readFileSync(path.join(root, 'server', 'data', 'fut-daily', `${ONLY}.json`), 'utf8'));
-  print(analyze(ONLY, (dd.months?.[0]?.candles) || [], Array.isArray(dd) ? dd : dd.bars || dd.rows || []));
+  print(analyze(ONLY, d.months?.[0]?.candles || [], Array.isArray(dd) ? dd : dd.bars || dd.rows || []));
 } else {
   const out = [];
   const dir = path.join(root, 'server', 'data', 'dhan', DATE, 'futures');
