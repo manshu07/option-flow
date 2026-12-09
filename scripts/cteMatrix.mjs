@@ -58,8 +58,8 @@ function resample(bars, n) { // daily bars → n-session closes
   return out;
 }
 
-function analyze(sym, candles, dailyBars) {
-  const intra = intradayCloses(candles);
+function analyze(sym, candles, dailyBars, pastCandles = []) {
+  const intra = intradayCloses([...pastCandles, ...candles]); // past sessions seed the 30m/1H series
   const lastDaily = dailyBars.filter(b => (b.date || b.t) < DATE).map(b => b.close ?? b.c);
   const rows = {
     '5m': row(intra['5m']), '15m': row(intra['15m']), '30m': row(intra['30m']), '1H': row(intra['1H']),
@@ -67,7 +67,8 @@ function analyze(sym, candles, dailyBars) {
     '4H': null, // honest n/a — needs multi-day intraday history
   };
   const greens = Object.entries(rows).filter(([, r]) => r?.green).map(([k]) => k);
-  return { sym, rows, greens, greensCount: greens.length };
+  const missing = Object.entries(rows).filter(([, r]) => r === null).map(([k]) => k);
+  return { sym, rows, greens, greensCount: greens.length, missing };
 }
 
 const line = (r) => r ? `${r.emaBull ? 'Bull' : 'Bear'}|${r.wmaBull ? 'Bull' : 'Bear'}|${r.trend}|${r.slope}|${r.exp}|${r.fan}${r.green ? ' ✅' : ''}` : 'n/a';
@@ -83,6 +84,8 @@ if (ONLY) {
   const dd = JSON.parse(fs.readFileSync(path.join(root, 'server', 'data', 'fut-daily', `${ONLY}.json`), 'utf8'));
   print(analyze(ONLY, d.months?.[0]?.candles || [], Array.isArray(dd) ? dd : dd.bars || dd.rows || []));
 } else {
+  const MIN = Number(process.env.CTE_MIN_GREEN || 5);
+  const PAST_DATES = ['2026-12-07', '2026-12-08']; // raw multi-session intraday where captured
   const out = [];
   const dir = path.join(root, 'server', 'data', 'dhan', DATE, 'futures');
   for (const f of fs.readdirSync(dir)) {
@@ -93,15 +96,24 @@ if (ONLY) {
       const dd = JSON.parse(fs.readFileSync(path.join(root, 'server', 'data', 'fut-daily', f), 'utf8'));
       const daily = Array.isArray(dd) ? dd : dd.bars || dd.rows || [];
       if (candles.length < 60 || daily.length < 60) continue;
-      out.push(analyze(sym, candles, daily));
+      const past = [];
+      for (const pd of PAST_DATES) {
+        try {
+          const p = JSON.parse(fs.readFileSync(path.join(root, 'server', 'data', 'dhan', pd, 'futures', f), 'utf8'));
+          const pc = p.months?.[0]?.candles || [];
+          if (pc.length) past.push(...pc.filter(b => String(b.at ?? '').length > 0));
+        } catch {}
+      }
+      out.push(analyze(sym, candles, daily, past));
     } catch {}
   }
   out.sort((a, b) => b.greensCount - a.greensCount);
-  const full = out.filter(a => a.greensCount === 7);
-  console.log(`\n=== CTE MATRIX (${DATE}) — ${out.length} symbols; FULL GREEN (7/7): ${full.length} ===`);
-  console.log(full.map(a => a.sym).join(', ') || '(none)');
-  console.log('\n--- top 15 by green rows ---');
-  for (const a of out.slice(0, 15)) console.log(`${a.sym.padEnd(14)} ${a.greensCount}/7  [${a.greens.join(',') || '-'}]`);
-  console.log('\n--- 6/7 (one row missing) ---');
-  for (const a of out.filter(a => a.greensCount === 6)) console.log(`${a.sym.padEnd(14)} missing: ${Object.keys(a.rows).filter(k => a.rows[k] && !a.rows[k].green).join(',')}`);
+  const qual = out.filter(a => a.greensCount >= MIN);
+  const maxPossible = Math.max(...out.map(a => 7 - a.missing.filter(m => m !== '4H').length), 0);
+  console.log(`\n=== CTE MATRIX (${DATE}) — ${out.length} symbols; gate >=${MIN} green rows: ${qual.length} QUALIFY ===`);
+  console.log(qual.map(a => `${a.sym} ${a.greensCount}/7 [${a.greens.join(',')}]`).join('\n') || `(none — best ${out[0]?.greensCount}/7)`);
+  console.log(`\n--- leaderboard (top 15) ---`);
+  for (const a of out.slice(0, 15)) console.log(`${a.sym.padEnd(14)} ${a.greensCount}/7  [${a.greens.join(',') || '-'}]${a.missing.length ? `  missing rows: ${a.missing.join(',')}` : ''}`);
+  const shortData = out.filter(a => a.missing.some(m => ['30m', '1H'].includes(m)));
+  console.log(`\n⚠ ${shortData.length}/${out.length} symbols can NOT reach ${MIN} green rows: 30m/1H history incomplete (raw past sessions missing — archive backfill needed for full gate)`);
 }
