@@ -724,12 +724,23 @@ async function build() {
       const prev = path.join(SCAN_DIR, 'latest.json');
       if (fs.existsSync(prev)) fs.copyFileSync(prev, path.join(SCAN_DIR, 'latest-prev.json'));
     } catch { /* rotation is best-effort */ }
+    // Hydration guard (owner 2026-12-08 "8-series wedge"): a live build with
+    // far fewer series than the hydrated snapshot must NOT replace it — that
+    // degraded pass poisoned the board into 8-series for the whole morning.
+    // Keep serving hydration and let the next pass retry.
+    const MIN_SERIES_TO_PUBLISH = Number(process.env.BUILD_MIN_SERIES ?? 100);
+    const hydratedCount = (() => { try { const h = JSON.parse(fs.readFileSync(path.join(SCAN_DIR, 'latest.json'), 'utf8')); return (h.series ?? []).length; } catch { return 0; } })();
+    if (capturedSeries.length < MIN_SERIES_TO_PUBLISH && hydratedCount > capturedSeries.length) {
+      state.lastBuild = { at, ms: Date.now() - started, series: capturedSeries.length, failed: failed.length, failedSymbols: failed.slice(0, 20), firstError: firstError ?? `hydration guard: ${capturedSeries.length} series < ${MIN_SERIES_TO_PUBLISH} (kept hydrated ${hydratedCount})` };
+      log(`market build HELD by hydration guard: ${capturedSeries.length} series < ${MIN_SERIES_TO_PUBLISH} (hydrated ${hydratedCount} kept) — next pass retries`);
+    } else {
     fs.writeFileSync(path.join(SCAN_DIR, 'latest.json'), state.latestJson);
     if (!mcxOpen) queueClosedSessionArchives(session, at);
     state.lastBuild = { at, ms: Date.now() - started, series: capturedSeries.length, failed: failed.length, failedSymbols: failed.slice(0, 20), firstError };
     state.lastError = null;
     state.warmingUp = false;
     log(`market file: ${capturedSeries.length} series, ${failed.length} failed, ${Date.now() - started} ms${firstError ? ` (first error: ${firstError})` : ''}`);
+    }
     if (nseOpen && process.env.TELEGRAM_BOT_TOKEN && isTradingDay(at)) {
       const gapDate = gapOpenDue(at, alertDigestState.gapOpenDay ?? null);
       if (gapDate) {
