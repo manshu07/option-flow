@@ -52,9 +52,12 @@ function intradayCloses(candles) {
   return tfs;
 }
 
-function resample(bars, n) { // daily bars → n-session closes
+function resample(bars, n) { // daily closes (numbers) or bar objects → n-session closes
   const out = [];
-  for (let i = 0; i < bars.length; i += n) out.push(bars[i].close ?? bars[i].c);
+  for (let i = 0; i < bars.length; i += n) {
+    const b = bars[i];
+    out.push(typeof b === 'number' ? b : (b.close ?? b.c));
+  }
   return out;
 }
 
