@@ -12,10 +12,11 @@ const ROOT = new URL('..', import.meta.url).pathname;
 const today = process.argv[2] && /^\d{4}-\d{2}-\d{2}$/.test(process.argv[2]) ? process.argv[2] : new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
 const only = process.argv.slice(3).map(s => s.toUpperCase());
 
-// last 6 sessions with futures files
+// last N sessions with futures files (default 30 — owner order 2026-12-09:
+// enough intraday history for the 4H row to score like the TradingView pine)
 const baseDir = `${ROOT}server/data/dhan`;
 const sessions = readdirSync(baseDir).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
-const recent = sessions.filter(d => d <= today).slice(-6);
+const recent = sessions.filter(d => d <= today).slice(-Number(process.env.CTE_SESSIONS || 30));
 
 const ist = t => new Date(t + 5.5 * 3600_000).toISOString().slice(11, 16);
 const inSession = c => { const hm = ist(c.at); return hm >= '09:15' && hm <= '15:29' && c.close > 0 && !(c.open === c.high && c.high === c.low && c.low === c.close && (c.volume ?? 0) === 0); };

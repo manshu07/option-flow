@@ -74,6 +74,7 @@ for (const sym of symbols) {
     }
     const before = store.length;
     persisted.months[0].candles = [...byAt.values()].sort((a, b) => a.at - b.at);
+    fs.mkdirSync(path.dirname(file), { recursive: true }); // missing-date mode: create the dir too
     fs.writeFileSync(file, JSON.stringify(persisted));
     console.log(`${sym}: disk ${before} → ${byAt.size} candles (REST ${candles.length})`);
     updated++;
