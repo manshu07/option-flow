@@ -513,18 +513,6 @@
    ]
   },
   {
-   "symbol": "BAJAJHLDNG",
-   "name": "Bajaj Holdings & Invest",
-   "apiKey": "NSE:BAJAJHLDNG",
-   "lot": 75,
-   "kind": "stock",
-   "exch": "NSE",
-   "sector": "nbfc-lending",
-   "baskets": [
-    "bajaj-group"
-   ]
-  },
-  {
    "symbol": "BAJFINANCE",
    "name": "Bajaj Finance",
    "apiKey": "NSE:BAJFINANCE",
@@ -833,15 +821,6 @@
    "kind": "stock",
    "exch": "NSE",
    "sector": "fmcg-consumer"
-  },
-  {
-   "symbol": "DALBHARAT",
-   "name": "Dalmia Bharat",
-   "apiKey": "NSE:DALBHARAT",
-   "lot": 325,
-   "kind": "stock",
-   "exch": "NSE",
-   "sector": "cement-building"
   },
   {
    "symbol": "DELHIVERY",
@@ -2515,6 +2494,51 @@
    "securityId": 576265,
    "tick": 1,
    "expiryCalendarNote": "Near-month FUTCOM resolves from the current Dhan scrip master at provider startup."
+  },
+  {
+   "symbol": "ACUTAAS",
+   "name": "Acutaas Chemicals",
+   "apiKey": "NSE:ACUTAAS",
+   "lot": 150,
+   "kind": "stock",
+   "exch": "NSE",
+   "sector": "chemicals"
+  },
+  {
+   "symbol": "APARINDS",
+   "name": "Apar Industries",
+   "apiKey": "NSE:APARINDS",
+   "lot": 50,
+   "kind": "stock",
+   "exch": "NSE",
+   "sector": "capital-goods"
+  },
+  {
+   "symbol": "ICICILIFE",
+   "name": "ICICI Prudential Life Insurance",
+   "apiKey": "NSE:ICICILIFE",
+   "lot": 925,
+   "kind": "stock",
+   "exch": "NSE",
+   "sector": "insurance"
+  },
+  {
+   "symbol": "MAHABANK",
+   "name": "Bank of Maharashtra",
+   "apiKey": "NSE:MAHABANK",
+   "lot": 6500,
+   "kind": "stock",
+   "exch": "NSE",
+   "sector": "banks-psu"
+  },
+  {
+   "symbol": "NIFTYFPI",
+   "name": "Nifty Financial Products Index",
+   "apiKey": "NSE:NIFTYFPI",
+   "lot": 1100,
+   "kind": "index",
+   "exch": "NSE",
+   "sector": "index"
   }
  ],
  "note": "F&O underlyings: symbol, name, exchange key (EXCHANGE:SYMBOL), lot size, kind, sector. Providers map these symbols to their own instrument ids."
