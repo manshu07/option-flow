@@ -20,12 +20,19 @@ const latest = fs.readdirSync(path.join(ROOT, 'server', 'data', 'dhan')).filter(
 const mine = new Set(fs.readdirSync(path.join(ROOT, 'server', 'data', 'dhan', latest, 'futures')).map(f => f.replace('.json', '')));
 
 const adds = [...official].filter(s => !mine.has(s)).sort();
-const removes = [...mine].filter(s => !official.has(s) && !BSE_KEEP.has(s)).sort();
+// Removals are proven by the Dhan master (boot-refreshed daily): a symbol
+// still traded on NSE/BSE F&O keeps a FUTSTK/FUTIDX row there. fo_mktlots.csv
+// alone is incomplete (misses some names + all MCX commodities).
+const MCX_COMMODITIES = new Set(['GOLD','GOLDM','SILVER','SILVERM','CRUDEOIL','CRUDEOILM','NATURALGAS','NATURALGASM']);
+const removes = [...mine].filter(s => !official.has(s) && !BSE_KEEP.has(s) && !MCX_COMMODITIES.has(s)).sort();
 
 console.log(`universeDiff ${latest}: NSE official ${official.size} · ours ${mine.size}`);
 console.log(`ADD (${adds.length}): ${adds.join(', ') || '-'}`);
-console.log(`REMOVE (${removes.length}): ${removes.join(', ') || '-'}  (BSE names SENSEX/BANKEX/SENSEX50/FOCIT excluded by design)`);
-if (adds.length || removes.length) {
+console.log(`REMOVE-CANDIDATE (${removes.length}): ${removes.join(', ') || '-'}  (BSE names SENSEX/BANKEX/SENSEX50/FOCIT excluded by design)`);
+const realAdds = adds.filter(s => s !== 'Symbol');
+console.log(`ADD (${realAdds.length}) final: ${realAdds.join(', ') || '-'}`);
+if (removes.length) console.warn(`REVIEW removals manually against NSE circulars + Dhan master (list can lag): ${removes.join(', ')}`);
+if (realAdds.length) {
   fs.appendFileSync(path.join(ROOT, 'scripts', 'universe-drift.log'), `${new Date().toISOString()} adds=[${adds}] removes=[${removes}]\n`);
   process.exit(1);
 }
