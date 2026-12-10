@@ -803,7 +803,10 @@ async function build() {
     // own child process with its own heap.
     startHistoryRefreshChain(at);
     // Throttled to TYPESAFE_TRIAGE_MIN (default 10); never blocks or fails the build.
-    if (nseOpen) runTriage(file, { autoPath: path.join(DATA_DIR, 'alerts.auto.json'), now: at, log })
+    // JEV_TRIAGE=off (owner order 2026-12-10, temporary): skip the Jev watch-gate
+    // entirely — model cards pause, early cards / scans / matrix continue. While
+    // off, no ZYDUS-class multi-source pick can be blocked by a 0.65 triage score.
+    if (nseOpen && process.env.JEV_TRIAGE !== 'off') runTriage(file, { autoPath: path.join(DATA_DIR, 'alerts.auto.json'), now: at, log })
       .then(result => {
         if (result.written != null) log(`triage: ${result.written} watch rule(s)${result.watches.length ? ` (${result.watches.map(w => w.symbol).join(' ')})` : ''}`);
         else if (result.skipped && result.skipped !== 'throttled') log(`triage skipped: ${result.skipped}`);
