@@ -346,8 +346,8 @@ function* csvRows(text) {
 }
 
 export function createDhanProvider(universe) {
-  const clientId = process.env.DHAN_CLIENT_ID;
-  const token = process.env.DHAN_ACCESS_TOKEN;
+  let clientId = process.env.DHAN_CLIENT_ID;
+  let token = process.env.DHAN_ACCESS_TOKEN;
   /** symbol → { symbol, kind, underlyingId, underSeg, exchSeg, fut, expiries, optionStrikes } */
   const map = new Map();
   /** 'seg:id' → latest feed readings: ltp, prevClose, prevOi, oi, volume, avgPrice, bid/ask(+qty), open/high/low/close, t */
@@ -1690,6 +1690,27 @@ export function createDhanProvider(universe) {
           console.log(`dhan: dbg conns ${conns.map(c => `${c.packets ?? 0}pkt/${c.socket?.readyState}`).join(' ')} | sensex optionStrikes expiry=${sensexHeld?.optionStrikes?.expiry} window=${sensexHeld?.optionStrikes?.window?.length ?? 0} sample=[${sample}] | inWant=${feedWant.has(`8:${sensexIds.get(25100)?.PE ?? '?'}`)}`);
         }
       }, 30_000);
+
+      // Owner order 2026-12-10: jab bhi .env ka DHAN_ACCESS_TOKEN badle, the
+      // LIVE process must move to the new token within seconds — no restart,
+      // no capture gap. Watch .env, reassign, re-open the feed connections.
+      const envPath = new URL('../../.env', import.meta.url).pathname;
+      let lastWatchedToken = token;
+      const tokenWatcher = setInterval(() => {
+        try {
+          const m = fs.readFileSync(envPath, 'utf8').match(/^DHAN_ACCESS_TOKEN=(.+)$/m);
+          const next = m?.[1]?.trim();
+          if (!next || next === lastWatchedToken || next === 'PUT-YOUR-TOKEN-HERE') return;
+          const c = fs.readFileSync(envPath, 'utf8').match(/^DHAN_CLIENT_ID=(.+)$/m)?.[1]?.trim();
+          if (c) { clientId = c; process.env.DHAN_CLIENT_ID = c; }
+          token = next;
+          process.env.DHAN_ACCESS_TOKEN = next;
+          lastWatchedToken = next;
+          console.warn(`dhan: token rotated in-place from .env — re-opening feed (exp ${new Date(tokenExpiryAt(next)).toISOString()})`);
+          void reopenFeed();
+        } catch (e) { console.warn('dhan: token watcher error', e.message?.slice(0, 80)); }
+      }, 20_000);
+      tokenWatcher.unref?.();
     },
 
     async expiries(u) {
