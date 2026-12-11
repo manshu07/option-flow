@@ -364,6 +364,25 @@ export function createDhanProvider(universe) {
    *  2-minute futures cycle re-asks every contract, and un-paced retries keep
    *  the limiter saturated so some contracts never backfill at all. */
   let chartsCooldownUntil = 0;
+  let charts429Streak = 0;
+  // QUOTA LOCKOUT (2026-12-11, owner "100% bulletproof"): when Dhan's daily
+  // charts quota is exhausted, every charts attempt re-arms a whole-API rest
+  // and starves /optionchain + /quote. After 5 in-session charts 429s, stop
+  // attempting charts until the session ends — the rest of the API breathes.
+  const chartsQuotaLockout = () => {
+    if (isMarketSessionTime(Date.now()) && charts429Streak >= 5) {
+      const [h, m] = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(11, 16).split(':');
+      const end = new Date(Date.now() + 5.5 * 3600_000); end.setUTCHours(9, 59, 0, 0); end.setUTCMinutes(end.getUTCMinutes() + 360); // 15:29 IST
+      chartsCooldownUntil = Math.max(chartsCooldownUntil, end.getTime());
+      return true;
+    }
+    return false;
+  };
+  const bumpCharts429 = (base = 20_000) => {
+    charts429Streak += 1;
+    chartsQuotaLockout();
+    chartsCooldownUntil = Math.max(chartsCooldownUntil, Date.now() + base);
+  };
   /** symbol → { expiry, at, chain } — the last good option chain, served after
    *  the session closes (the feed goes quiet; re-fetching over paced REST turns
    *  every build into an eleven-minute crawl for unchanged data). */
@@ -1207,13 +1226,13 @@ export function createDhanProvider(universe) {
     const from = ymdIst(Date.parse(`${session}T00:00:00+05:30`) - 14 * 86_400_000);
     const [daily, minute] = await Promise.all([
       post('/charts/historical', { securityId: String(id), exchangeSegment: held.exchSeg, instrument, expiryCode, oi: true, fromDate: from, toDate: session }).catch(error => {
-        if (/429/.test(String(error?.message))) chartsCooldownUntil = Date.now() + 20_000;
+        if (/429/.test(String(error?.message))) bumpCharts429();
         console.warn(`dhan: daily candles ${held.symbol} ${expiry}: ${error?.message || error}`);
         return null;
       }),
       wantMinute
         ? post('/charts/intraday', { securityId: String(id), exchangeSegment: held.exchSeg, instrument, interval: 1, oi: true, fromDate: session, toDate: session }).catch(error => {
-            if (/429/.test(String(error?.message))) chartsCooldownUntil = Date.now() + 20_000;
+            if (/429/.test(String(error?.message))) bumpCharts429();
             console.warn(`dhan: minute candles ${held.symbol} ${expiry}: ${error?.message || error}`);
             return null;
           })
@@ -1967,7 +1986,7 @@ export function createDhanProvider(universe) {
             }],
           });
         } catch (error) {
-          if (/429/.test(String(error?.message || error))) chartsCooldownUntil = Math.max(chartsCooldownUntil, Date.now() + 20_000);
+          if (/429/.test(String(error?.message || error))) bumpCharts429();
           failed.push(held.symbol);
           console.warn(`dhan: today futures backfill ${held.symbol} ${near.expiry}: ${error?.message || error}`);
         }
