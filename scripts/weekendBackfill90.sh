@@ -8,6 +8,7 @@ LOG=/Users/himanshuvaghela/emdash-projects/order-flow/scripts/backfill90-weekend
 ROOT=/Users/himanshuvaghela/emdash-projects/order-flow
 cd "$ROOT" || exit 1
 : > "$LOG"
+export PATH="/Users/himanshuvaghela/.nvm/versions/node/v22.23.2/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 export DHAN_REST_GAP_MS=2000
 
 # last ~95 trading dates from fut-daily (authoritative calendar)
@@ -19,11 +20,10 @@ print(' '.join(b['date'] for b in bars[-95:]))"))
 
 SYMS=$(ls "$ROOT/server/data/dhan/2026-12-08/futures" | sed 's/.json//' | tr '\n' ',' | sed 's/,$//')
 
-# multi-pass: quota resets daily + Dhan penalty windows clear with time —
-# repeat the whole date list every ~3h until Monday 08:00 or all complete.
-for PASS in 1 2 3 4 5 6 7 8 9 10 11 12; do
-  DONE_ALL=1
-  for D in "${DATES[@]}"; do
+# single pass per launchd fire (plist fires every 3h Sat+Sun; quota resets daily)
+PASS=$(date +%u%m%H)
+DONE_ALL=1
+for D in "${DATES[@]}"; do
   DIR="$ROOT/server/data/dhan/$D/futures"
   N=$(ls "$DIR" 2>/dev/null | wc -l | tr -d ' ')
   TARGET=$(ls "$ROOT/server/data/dhan/2026-12-08/futures" | wc -l | tr -d ' ')
@@ -35,7 +35,4 @@ for PASS in 1 2 3 4 5 6 7 8 9 10 11 12; do
   echo "=== $D done -> $AFTER files $(date '+%m-%d %H:%M')" >> "$LOG"
   sleep 60
 done
-  [ "$DONE_ALL" -eq 1 ] && break
-  [ "$PASS" -lt 12 ] && sleep 10800
-done
-echo "WEEKEND BACKFILL COMPLETE $(date)" >> "$LOG"
+echo "PASS COMPLETE $(date)" >> "$LOG"
