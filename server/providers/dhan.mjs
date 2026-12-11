@@ -508,8 +508,24 @@ export function createDhanProvider(universe) {
     }
   }
 
+  // GLOBAL REST GATE (2026-12-11 two-day 429-storm chain, owner "100% bulletproof"):
+  // every Dhan REST call funnels through one in-flight slot + a minimum gap, no
+  // matter how many callers (boot seed, futures backfill, prev-OI seed) fire at
+  // once. A caller herd can no longer outpace the documented limits, so the
+  // whole-API 429 rest that froze chains for a morning cannot recur.
+  let restInFlight = null;
+  let restLastAt = 0;
+  const REST_MIN_GAP_MS = Number(process.env.DHAN_REST_GAP_MS ?? 300);
+  async function restGate() {
+    while (restInFlight) await restInFlight.catch(() => undefined);
+    const gap = restLastAt + REST_MIN_GAP_MS - Date.now();
+    if (gap > 0) await sleep(gap);
+    restInFlight = (async () => { restLastAt = Date.now(); await sleep(REST_MIN_GAP_MS); })().finally(() => { restInFlight = null; });
+  }
+
   async function post(path, payload, { retry = true, timeoutMs = 20_000 } = {}) {
     if (Date.now() < authFailUntil) throw new Error('Dhan credentials rejected earlier — cooling down before retrying.');
+    await restGate();
     // A live 429 backoff rests every queued caller too, so the herd re-fires
     // only after the API has had its break.
     const cooling = rest429Until - Date.now();
