@@ -525,6 +525,12 @@ export function createDhanProvider(universe) {
 
   async function post(path, payload, { retry = true, timeoutMs = 20_000 } = {}) {
     if (Date.now() < authFailUntil) throw new Error('Dhan credentials rejected earlier — cooling down before retrying.');
+    // Charts endpoints are background data (chart views, backfills) — during
+    // the session they yield to optionchain/quote/chain traffic with a wide
+    // 3s gap, so the live board never starves behind chart requests.
+    if (path.startsWith('/charts/') && isMarketSessionTime(Date.now())) {
+      while (Date.now() < restLastAt + 3000) await sleep(500);
+    }
     await restGate();
     // A live 429 backoff rests every queued caller too, so the herd re-fires
     // only after the API has had its break.
