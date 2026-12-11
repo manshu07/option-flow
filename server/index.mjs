@@ -713,10 +713,17 @@ async function build() {
       ? storeMinute(session, at, JSON.stringify(enriched.market))
       : readMinutes(session);
     const file = { ...enriched.market, minutes };
-    state.latest = file;
+    // Hydration-guard pre-check (2026-12-11 morning wedge): the 08-Dec guard
+    // only protected the DISK snapshot — state.latest was already swapped, so
+    // /api/market served the degraded 8-series build for a full pass. Compute
+    // the hold FIRST and skip the in-memory swap too.
+    const MIN_SERIES_TO_PUBLISH = Number(process.env.BUILD_MIN_SERIES ?? 100);
+    const hydratedNow = (() => { try { return (JSON.parse(state.latestJson).series ?? []).length; } catch { return 0; } })();
+    const hydrationHold = file.series?.length < MIN_SERIES_TO_PUBLISH && hydratedNow > (file.series?.length ?? 0);
+    if (!hydrationHold) state.latest = file;
     if (nseOpen) checkLevelHits(session, at)?.catch?.(() => {});
     if (nseOpen) void updateLiveOutcomes(session, at)?.catch?.(error => log('live outcome pass failed:', String(error?.message || error)));
-    state.latestJson = JSON.stringify(file);
+    if (!hydrationHold) state.latestJson = JSON.stringify(file); else log(`hydration guard: degraded ${file.series?.length}-series build held — kept hydrated ${hydratedNow}`);
     fs.mkdirSync(SCAN_DIR, { recursive: true });
     // Rotate before overwriting (owner 2026-12-01: a partial 8-series build once
     // overwrote the good 231-series snapshot and a later boot hydrated the junk).
