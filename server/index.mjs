@@ -717,9 +717,9 @@ async function build() {
     // only protected the DISK snapshot — state.latest was already swapped, so
     // /api/market served the degraded 8-series build for a full pass. Compute
     // the hold FIRST and skip the in-memory swap too.
-    const MIN_SERIES_TO_PUBLISH = Number(process.env.BUILD_MIN_SERIES ?? 100);
+    const minSeriesPre = Number(process.env.BUILD_MIN_SERIES ?? 100);
     const hydratedNow = (() => { try { return (JSON.parse(state.latestJson).series ?? []).length; } catch { return 0; } })();
-    const hydrationHold = file.series?.length < MIN_SERIES_TO_PUBLISH && hydratedNow > (file.series?.length ?? 0);
+    const hydrationHold = file.series?.length < minSeriesPre && hydratedNow > (file.series?.length ?? 0);
     if (!hydrationHold) state.latest = file;
     if (nseOpen) checkLevelHits(session, at)?.catch?.(() => {});
     if (nseOpen) void updateLiveOutcomes(session, at)?.catch?.(error => log('live outcome pass failed:', String(error?.message || error)));
