@@ -1,0 +1,35 @@
+window 2026-11-13..2026-12-07, days 19
+A vwap+OIbuild      : 670 fires | fwd30 dir>=0.3%: 110 (16%) | EOD: 249 (37%) | median fwd30 0.00%
+B A+acceleration     : 243 fires | fwd30 dir>=0.3%: 48 (20%) | EOD: 88 (36%) | median fwd30 0.00%
+C price-only (failed): 685 fires | fwd30 dir>=0.3%: 130 (19%) | EOD: 233 (34%) | median fwd30 0.00%
+baseline 1.5% triggers: 1108
+  median fwd30: 0.19%
+watcher fires whose symbol NEVER hit 1.5% that day: 42
+  of those, fwd30 >=0.3% in direction: 2/42 (5%)
+
+first 25 watcher fires:
+  2026-11-16 360ONE       bull @0951 fwd30 0.02% eod -0.03%
+  2026-11-16 BDL          bull @0951 fwd30 0.03% eod 0.03%
+  2026-11-16 CANBK        bull @0950 fwd30 0.27% eod 0.20%
+  2026-11-16 FEDERALBNK   bull @0957 fwd30 0.04% eod 0.04%
+  2026-11-16 FORTIS       bull @0957 fwd30 0.41% eod 0.29%
+  2026-11-16 GMRAIRPORT   bull @0950 fwd30 0.28% eod -0.18%
+  2026-11-16 GRASIM       bull @0950 fwd30 0.21% eod 0.03%
+  2026-11-16 HDFCLIFE     bull @0953 fwd30 0.03% eod -0.09%
+  2026-11-16 INDIANB      bull @0950 fwd30 0.11% eod -0.17%
+  2026-11-16 INDUSINDBK   bull @0951 fwd30 0.01% eod 0.01%
+  2026-11-16 KAYNES       bear @0950 fwd30 -1.16% eod -1.05%
+  2026-11-16 LICI         bull @0951 fwd30 0.11% eod -0.07%
+  2026-11-16 MAXHEALTH    bull @0950 fwd30 0.38% eod 0.30%
+  2026-11-16 NESTLEIND    bull @0951 fwd30 0.00% eod 0.00%
+  2026-11-16 PATANJALI    bear @0959 fwd30 0.00% eod 0.00%
+  2026-11-16 PAYTM        bear @0957 fwd30 -0.18% eod -0.18%
+  2026-11-16 PREMIERENE   bear @0958 fwd30 -0.06% eod -0.06%
+  2026-11-16 SBIN         bull @0953 fwd30 0.00% eod -0.09%
+  2026-11-16 SHREECEM     bull @0950 fwd30 0.16% eod 0.12%
+  2026-11-16 TATACONSUM   bull @0950 fwd30 0.28% eod 0.16%
+  2026-11-16 TECHM        bull @0959 fwd30 0.00% eod 0.00%
+  2026-11-18 ABCAPITAL    bull @1054 fwd30 0.12% eod -1.03%
+  2026-11-18 ADANIENT     bear @1105 fwd30 -0.17% eod 0.61%
+  2026-11-18 ASHOKLEY     bear @1056 fwd30 -1.73% eod -2.75%
+  2026-11-18 ASIANPAINT   bear @1046 fwd30 -0.16% eod -0.20%

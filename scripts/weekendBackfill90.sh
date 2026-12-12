@@ -16,7 +16,7 @@ DATES=($(python3 -c "
 import json
 d=json.load(open('$ROOT/server/data/fut-daily/RELIANCE.json'))
 bars=d.get('rows') or []
-print(' '.join(b['date'] for b in bars[-95:]))"))
+print(' '.join(reversed([b['date'] for b in bars[-95:]])))"))
 
 SYMS=$(ls "$ROOT/server/data/dhan/2026-12-08/futures" | sed 's/.json//' | tr '\n' ',' | sed 's/,$//')
 
