@@ -12,3 +12,4 @@ data/.dhan-master.csv
 
 # Kilo Code local metadata
 .kilo/
+preflight.yml
