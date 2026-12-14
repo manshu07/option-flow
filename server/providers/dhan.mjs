@@ -548,6 +548,12 @@ export function createDhanProvider(universe) {
     // the session they yield to optionchain/quote/chain traffic with a wide
     // 3s gap, so the live board never starves behind chart requests.
     if (path.startsWith('/charts/') && isMarketSessionTime(Date.now())) {
+      // QUOTA LOCKOUT pre-check (owner '100% bulletproof', 2026-12-11/14 chain):
+      // when the charts quota lockout is active, these calls must not even
+      // reach Dhan — every rejected charts 429 re-arms a whole-API rest that
+      // freezes /optionchain and the chain snapshots (the Option Board/Pulse
+      // blank-board class). Callers already catch and skip.
+      if (Date.now() < chartsCooldownUntil) throw new Error('charts quota lockout active — skipped in-session');
       while (Date.now() < restLastAt + 3000) await sleep(500);
     }
     await restGate();
