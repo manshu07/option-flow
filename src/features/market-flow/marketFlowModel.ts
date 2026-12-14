@@ -79,7 +79,7 @@ export interface CombinedPremiumRead {
  * move APART (calls up + puts down for a CE; mirrored for a PE). Both lines
  * flat side-by-side is sideways — exit/wait, no edge.
  */
-export function combinedPremiumRead(own: readonly FlowCandle[], mirror: readonly FlowCandle[] | null | undefined, side: FlowSide | null): CombinedPremiumRead | null {
+export function combinedPremiumRead(own: ReadonlyArray<{ at: number; close: number }>, mirror: ReadonlyArray<{ at: number; close: number }> | null | undefined, side: FlowSide | null): CombinedPremiumRead | null {
   if (!mirror || mirror.length < 2 || own.length < 2) return null;
   const since = own[own.length - 1].at - COMBINED_DIVERGENCE_WINDOW_MIN * MINUTE;
   const ownWin = own.filter(c => c.at >= since);
