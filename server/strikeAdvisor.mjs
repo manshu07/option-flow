@@ -1,9 +1,10 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, existsSync, statSync as fsStatSync } from 'node:fs';
 import { sendTelegram, sendTelegramObservationCard } from './telegram.mjs';
 import { observationSubscriberCaption } from './observationCardSvg.mjs';
 import { askTypeSafe, typesafeConfigured } from './typesafe.mjs';
+import { combinedPremiumReadServer } from './combinedPremium.mjs';
 import { BROADCAST_FOOTER, inFireWindow, marketMovers } from './alerts.mjs';
 import { gammaProfile, gammaRiskFreeRate, parseGammaSymbols } from '../src/features/market-flow/gammaModel.ts';
 import { aggregateBars, atrSummary } from '../src/features/market-flow/atrModel.ts';
@@ -590,9 +591,47 @@ export function loadObservations(path) {
   } catch { return []; }
 }
 
+// Combined-premium trend read (owner trade logic 2026-12-14): at save time,
+// open cards get card.trendSupport from the day's captured chain paths for
+// their own strike (CE up vs PE mirrored, 30-minute divergence, 15% gate).
+// Best-effort: a missing/thin chain file simply leaves the field absent.
+const trendChainCache = new Map();
+function trendSupportFor(card, nowMs) {
+  try {
+    if (!card.strike || !card.side || !card.symbol) return null;
+    if (card.outcome && card.outcome.status && card.outcome.status !== 'open') return card.trendSupport ?? null;
+    const date = new Date(nowMs + 19_800_000).toISOString().slice(0, 10);
+    const file = join(dirname(path), 'dhan', date, 'chains', `${card.symbol}.json`);
+    let snap = trendChainCache.get(`${date}|${card.symbol}`);
+    const mtime = existsSync(file) ? fsStatSync(file).mtimeMs : 0;
+    if (!snap || snap.mtime !== mtime) {
+      const raw = JSON.parse(readFileSync(file, 'utf8'));
+      const snaps = raw.snapshots ?? [];
+      const at = snaps.map(s => s.capturedAt);
+      const strike = card.strike;
+      const ce = at.map((t, i) => { const r = (snaps[i].strikes ?? []).find(r2 => r2.strike === strike); return r?.call?.ltp != null ? { at: t, close: r.call.ltp } : null; }).filter(Boolean);
+      const pe = at.map((t, i) => { const r = (snaps[i].strikes ?? []).find(r2 => r2.strike === strike); return r?.put?.ltp != null ? { at: t, close: r.put.ltp } : null; }).filter(Boolean);
+      snap = { mtime, ce, pe };
+      trendChainCache.set(`${date}|${card.symbol}`, snap);
+    }
+    const read = combinedPremiumReadServer(snap.ce, snap.pe, card.side === 'PE' ? 'PE' : 'CE', nowMs);
+    if (!read) return card.trendSupport ?? null;
+    return {
+      read: read.read,
+      divergence: read.divergence,
+      divergencePct: read.divergencePct,
+      note: read.read === 'supported' ? 'trend supports this entry' : 'sideways — trend support nahi hai, wait',
+    };
+  } catch { return card.trendSupport ?? null; }
+}
+
 export function saveObservations(path, cards, maxCards = MAX_CARDS) {
   const tmp = `${path}.tmp`;
+  const nowMs = Date.now();
   const retained = retainObservations(cards, maxCards);
+  for (const c of retained) {
+    try { const ts = trendSupportFor(c, nowMs); if (ts) c.trendSupport = ts; } catch {}
+  }
   writeFileSync(tmp, JSON.stringify({ cards: retained }, null, 2));
   renameSync(tmp, path);
   return retained;
