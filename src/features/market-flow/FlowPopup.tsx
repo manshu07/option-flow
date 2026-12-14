@@ -7,7 +7,7 @@ import { candlesFromCloses } from './diagramModel';
 import { MINUTE } from './flowChartModel';
 import { useFlowFocus, type FocusState } from './flowFocus';
 import { buildUpText, ChangeText, DotMeter, signedText, Spark, toneOf, windowCandles } from './FlowParts';
-import { captureGapLabel, captureGaps, clockOf, compactUnits, levelText, type FlowLevel, type FlowStock, type MarketFlow } from './marketFlowModel';
+import { captureGapLabel, captureGaps, clockOf, combinedPremiumRead, compactUnits, levelText, type FlowLevel, type FlowSide, type FlowStock, type MarketFlow } from './marketFlowModel';
 import { useBox } from './useBox';
 import { useRememberedChoice } from '@/lib/remembered';
 
@@ -259,21 +259,89 @@ function MiniChart({ stock, window: win }: { stock: FlowStock; window: MarketFlo
 /**
  * Owner's combined-premium reference (2026-12-14): the same-strike opposite
  * side's premium path mirrored below the traded leg's own path — lines
- * separating = trend supports the trade, both flat = sideways (wait). The
- * read comes from combinedPremiumRead (30-minute CE/PE divergence, 15% gate).
+ * separating = trend supports the trade, both flat = sideways (wait).
+ *
+ * Data sources: Pulse stocks carry the embedded mirror path (mirrorCandles);
+ * Option Board cards parse strike/side from their id (…7400CE) and Order Flow
+ * underlyings use the ATM pair — both fetch /api/chains/<underlying> (today's
+ * captured chain, slimmed CE/PE ltp paths, module-cached per symbol).
  */
+const chainCache = new Map<string, Promise<{ at: number; ce: (number | null)[]; pe: (number | null)[]; strikes: number[]; spot: number | null }>>();
+function fetchChainPaths(underlying: string) {
+  let hit = chainCache.get(underlying);
+  if (!hit) {
+    hit = fetch(`/api/chains/${encodeURIComponent(underlying)}`).then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))))).then((d: { snapshots: Array<{ at: number; strikes: Array<[number, number | null, number | null]>; spot: number | null }> }) => {
+      const strikes = [...new Set(d.snapshots.flatMap(s => s.strikes.map(r => r[0])))].sort((a, b) => a - b);
+      const ce = strikes.map(st => { const row = d.snapshots.map(s => s.strikes.find(r => r[0] === st)?.[1]).filter(v => v != null); return row.length ? row[row.length - 1] : null; });
+      const pe = strikes.map(st => { const row = d.snapshots.map(s => s.strikes.find(r => r[0] === st)?.[2]).filter(v => v != null); return row.length ? row[row.length - 1] : null; });
+      const spot = d.snapshots.at(-1)?.spot ?? null;
+      return { at: d.snapshots.map(s => s.at), ce, pe, strikes, spot };
+    });
+    chainCache.set(underlying, hit);
+    hit.catch(() => chainCache.delete(underlying));
+  }
+  return hit;
+}
+
+function strikeSeries(chain: { at: number[]; ce: (number | null)[]; pe: (number | null)[]; strikes: number[] }, strike: number) {
+  const idx = chain.strikes.indexOf(strike);
+  if (idx < 0) return [];
+  const out: Array<{ at: number; close: number }> = [];
+  for (let i = 0; i < chain.at.length; i++) {
+    const ce = chain.ce[idx]; const pe = chain.pe[idx];
+    if (ce == null && pe == null) continue;
+    out.push({ at: chain.at[i], close: (ce ?? pe) as number });
+  }
+  return out;
+}
+
 function CombinedPremiumBlock({ stock }: { stock: FlowStock }) {
+  // Pulse: the adapter embeds the mirror path directly.
+  if (stock.mirrorCandles && stock.combinedRead) return <CombinedPremiumEmbedded stock={stock} />;
+  // Option Board cards: id is `<UNDERLYING><STRIKE><CE|PE>`; Order Flow tiles: the underlying itself, ATM pair.
+  const m = /^(.+?)(\d+)(CE|PE)$/.exec(stock.symbol);
+  const underlying = m ? m[1] : stock.symbol;
+  const side: FlowSide = m ? (m[3] === 'PE' ? 'bearish' : 'bullish') : (stock.side ?? (stock.changePct != null && stock.changePct < 0 ? 'bearish' : 'bullish'));
+  const wantStrike = m ? Number(m[2]) : null;
+  const [data, setData] = useState<Awaited<ReturnType<typeof fetchChainPaths>> | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    setFailed(false); setData(null);
+    fetchChainPaths(underlying).then(d => { if (alive) setData(d); }).catch(() => { if (alive) setFailed(true); });
+    return () => { alive = false; };
+  }, [underlying]);
+  if (failed) return null;
+  if (!data) return <section className="mf-popup__combined" aria-label="Combined premium chart"><p className="mf-cp__read"><small>Loading combined premium…</small></p></section>;
+  let ceStrike = wantStrike; let peStrike = wantStrike;
+  if (ceStrike == null && stock.spot) {
+    const above = data.strikes.filter(st => st >= stock.spot);
+    const below = data.strikes.filter(st => st <= stock.spot).reverse();
+    ceStrike = above[0] ?? below[0] ?? null;
+    peStrike = below[0] ?? above[0] ?? null;
+  }
+  if (ceStrike == null || peStrike == null) return null;
+  const cePath = strikeSeries(data, ceStrike);
+  const pePath = strikeSeries(data, peStrike);
+  const read = combinedPremiumRead(cePath, pePath, side);
+  if (!read) return null;
+  return <CombinedPremiumChart cePath={cePath} pePath={pePath} read={read} />;
+}
+
+function CombinedPremiumEmbedded({ stock }: { stock: FlowStock }) {
   const own = stock.candles ?? [];
   const mir = stock.mirrorCandles ?? [];
   const read = stock.combinedRead;
   if (!read || own.length < 2 || mir.length < 2) return null;
   const since = own[own.length - 1].at - 30 * MINUTE;
-  const o = own.filter(c => c.at >= since);
-  const m = mir.filter(c => c.at >= since);
-  if (o.length < 2 || m.length < 2) return null;
+  return <CombinedPremiumChart cePath={own.filter(c => c.at >= since)} pePath={mir.filter(c => c.at >= since)} read={read} />;
+}
+
+function CombinedPremiumChart({ cePath, pePath, read }: { cePath: Array<{ at: number; close: number }>; pePath: Array<{ at: number; close: number }>; read: NonNullable<ReturnType<typeof combinedPremiumRead>> }) {
+  if (cePath.length < 2 || pePath.length < 2) return null;
   const w = 300; const h = 96; const pad = { top: 6, right: 10, bottom: 4, left: 6 };
-  const t0 = Math.min(o[0].at, m[0].at); const t1 = Math.max(o[o.length - 1].at, m[m.length - 1].at);
-  const vals = [...o.map(c => c.close), ...m.map(c => -c.close)];
+  const t0 = Math.min(cePath[0].at, pePath[0].at); const t1 = Math.max(cePath[cePath.length - 1].at, pePath[pePath.length - 1].at);
+  const vals = [...cePath.map(c => c.close), ...pePath.map(c => -c.close)];
   const lo = Math.min(...vals); const hi = Math.max(...vals);
   const range = Math.max(hi - lo, 1);
   const x = (t: number) => pad.left + ((t - t0) / Math.max(1, t1 - t0)) * (w - pad.left - pad.right);
@@ -288,10 +356,10 @@ function CombinedPremiumBlock({ stock }: { stock: FlowStock }) {
       <h4>Combined premium</h4>
       <svg width="100%" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`CE up, PE mirrored: ${label}`}>
         <line x1={pad.left} x2={w - pad.right} y1={y(0)} y2={y(0)} className="mf-cp__zero" />
-        <path d={line(o, false)} className="mf-cp__own" fill="none" strokeWidth="1.6" />
-        <path d={line(m, true)} className="mf-cp__mirror" fill="none" strokeWidth="1.6" />
-        <circle className="mf-cp__own" cx={x(o[o.length - 1].at)} cy={y(o[o.length - 1].close)} r="2.5" />
-        <circle className="mf-cp__mirror" cx={x(m[m.length - 1].at)} cy={y(-m[m.length - 1].close)} r="2.5" />
+        <path d={line(cePath, false)} className="mf-cp__own" fill="none" strokeWidth="1.6" />
+        <path d={line(pePath, true)} className="mf-cp__mirror" fill="none" strokeWidth="1.6" />
+        <circle className="mf-cp__own" cx={x(cePath[cePath.length - 1].at)} cy={y(cePath[cePath.length - 1].close)} r="2.5" />
+        <circle className="mf-cp__mirror" cx={x(pePath[pePath.length - 1].at)} cy={y(-pePath[pePath.length - 1].close)} r="2.5" />
       </svg>
       <p className={`mf-cp__read ${cls}`}>{label}<small> · Calls up / Puts mirrored, last 30 min</small></p>
     </section>

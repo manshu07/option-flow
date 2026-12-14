@@ -1658,6 +1658,25 @@ async function handle(req, res) {
   }
 
 
+  // Combined-premium reference (owner 2026-12-14): today's captured chain for
+  // one symbol, slimmed to the per-minute CE/PE ltp paths the popup chart draws.
+  const chainMatch = p.match(/^\/api\/chains\/([A-Z0-9&.-]+)$/);
+  if (chainMatch) {
+    try {
+      const sym = chainMatch[1];
+      const file = path.join(DATA_DIR, 'dhan', dayKeyFor(Date.now()), 'chains', `${sym}.json`);
+      const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const snaps = (raw.snapshots ?? []).map(s => ({
+        at: s.capturedAt,
+        spot: s.spot ?? null,
+        strikes: (s.strikes ?? []).map(r => [r.strike, r.call?.ltp ?? null, r.put?.ltp ?? null]),
+      }));
+      return send(res, 200, { underlying: sym, snapshots: snaps });
+    } catch {
+      return send(res, 404, { error: `no captured chain for ${chainMatch[1]} today yet` });
+    }
+  }
+
   if (p === '/api/status') {
     return send(res, 200, withCaptureStatus({
       provider: { id: provider.id, label: provider.label, alwaysLive: Boolean(provider.alwaysLive), usage: provider.getUsage?.() ?? null },
