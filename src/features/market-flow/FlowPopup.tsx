@@ -300,6 +300,31 @@ function strikeSeries(chain: { at: number[]; ce: (number | null)[]; pe: (number 
   return out;
 }
 
+interface VwapRead {
+  direction?: string | null; callStrength?: string | null; putStrength?: string | null;
+  straddle?: string | null; legsBelowVwap?: boolean | null; straddleTrend?: string | null;
+  verdict?: string | null; note?: string | null; futVwap?: number | null;
+}
+
+function VwapChips({ vwap }: { vwap: VwapRead }) {
+  if (!vwap.verdict) return null;
+  const chip = (label: string, val: string | null | undefined, good: string | null) => (
+    <span className="mf-vw__chip" data-state={val === good ? 'good' : val ? 'bad' : 'na'}>{label}: {val ?? 'n/a'}</span>
+  );
+  const verdictCls = vwap.verdict === 'chop-wait' ? 'is-wait' : vwap.verdict === 'trend-supported' || vwap.verdict === 'down-supported' ? 'is-supported' : 'is-na';
+  return (
+    <div className="mf-vw">
+      <div className="mf-vw__chips">
+        {chip('Direction', vwap.direction, 'up')}
+        {chip('Call strength', vwap.callStrength, 'strong')}
+        {chip('Put strength', vwap.putStrength, 'strong')}
+        {chip('Straddle', vwap.straddle, 'expanding')}
+      </div>
+      <p className={`mf-vw__verdict ${verdictCls}`}>{vwap.verdict === 'chop-wait' ? 'CHOP — wait' : vwap.verdict === 'trend-supported' ? 'TREND SUPPORTED' : vwap.verdict === 'down-supported' ? 'DOWN SUPPORTED' : 'MIXED'} <small>{vwap.note}</small></p>
+    </div>
+  );
+}
+
 function CombinedPremiumBlock({ stock }: { stock: FlowStock }) {
   // Pulse: the adapter embeds the mirror path directly.
   if (stock.mirrorCandles && stock.combinedRead) return <CombinedPremiumEmbedded stock={stock} />;
@@ -309,11 +334,13 @@ function CombinedPremiumBlock({ stock }: { stock: FlowStock }) {
   const side: FlowSide = m ? (m[3] === 'PE' ? 'bearish' : 'bullish') : (stock.side ?? (stock.changePct != null && stock.changePct < 0 ? 'bearish' : 'bullish'));
   const wantStrike = m ? Number(m[2]) : null;
   const [data, setData] = useState<Awaited<ReturnType<typeof fetchChainPaths>> | null>(null);
+  const [vwap, setVwap] = useState<VwapRead | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let alive = true;
-    setFailed(false); setData(null);
+    setFailed(false); setData(null); setVwap(null);
     fetchChainPaths(underlying).then(d => { if (alive) setData(d); }).catch(() => { if (alive) setFailed(true); });
+    fetch(`/api/chains/${encodeURIComponent(underlying)}`).then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))))).then(d => { if (alive) setVwap(d.vwap ?? null); }).catch(() => {});
     return () => { alive = false; };
   }, [underlying]);
   if (failed) return null;
@@ -329,8 +356,11 @@ function CombinedPremiumBlock({ stock }: { stock: FlowStock }) {
   const cePath = strikeSeries(data, ceStrike);
   const pePath = strikeSeries(data, peStrike);
   const read = combinedPremiumRead(cePath, pePath, side);
-  if (!read) return null;
-  return <CombinedPremiumChart cePath={cePath} pePath={pePath} read={read} />;
+  if (!read && !vwap) return null;
+  return (<>
+    {vwap && <VwapChips vwap={vwap} />}
+    {read && <CombinedPremiumChart cePath={cePath} pePath={pePath} read={read} />}
+  </>);
 }
 
 function CombinedPremiumEmbedded({ stock }: { stock: FlowStock }) {

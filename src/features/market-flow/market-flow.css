@@ -1345,3 +1345,15 @@
 .mf-cp__read.is-supported { color: #1a9e55; }
 .mf-cp__read.is-wait { color: #c98a1b; }
 .mf-cp__read small { color: var(--text-muted); }
+
+/* VWAP four-read chips (owner framework) */
+.mf-vw { margin: 6px 0 2px; }
+.mf-vw__chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.mf-vw__chip { font-size: 10px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line, rgba(128,128,128,.3)); }
+.mf-vw__chip[data-state="good"] { color: #1a9e55; border-color: #1a9e55; }
+.mf-vw__chip[data-state="bad"] { color: #c23a3a; border-color: #c23a3a; }
+.mf-vw__chip[data-state="na"] { color: var(--text-muted); }
+.mf-vw__verdict { margin: 4px 0 0; font-size: 11px; font-weight: 600; }
+.mf-vw__verdict.is-supported { color: #1a9e55; }
+.mf-vw__verdict.is-wait { color: #c98a1b; }
+.mf-vw__verdict small { font-weight: 400; color: var(--text-muted); }
