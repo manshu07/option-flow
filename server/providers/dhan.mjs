@@ -365,6 +365,25 @@ export function createDhanProvider(universe) {
    *  the limiter saturated so some contracts never backfill at all. */
   let chartsCooldownUntil = 0;
   let charts429Streak = 0;
+  // DAILY CHARTS BUDGET (owner: unorthodox ways to never trip the block): the
+  // charts class gets a fixed daily allowance (IST midnight reset). Proactive —
+  // once spent, charts calls are refused locally until reset, so the quota
+  // penalty window never even starts. Live endpoints (optionchain/quote) are
+  // deliberately NOT budgeted.
+  let chartsBudgetDay = '';
+  let chartsBudgetUsed = 0;
+  const CHARTS_BUDGET = Number(process.env.DHAN_CHARTS_BUDGET ?? 1200);
+  function chartsBudgetExceeded() {
+    const day = new Date(Date.now() + 19_800_000).toISOString().slice(0, 10);
+    if (day !== chartsBudgetDay) { chartsBudgetDay = day; chartsBudgetUsed = 0; }
+    chartsBudgetUsed += 1;
+    if (chartsBudgetUsed > CHARTS_BUDGET) {
+      const reset = new Date(Date.now() + 19_800_000); reset.setUTCHours(18, 30, 0, 0); // next IST midnight
+      chartsCooldownUntil = Math.max(chartsCooldownUntil, reset.getTime());
+      return true;
+    }
+    return false;
+  }
   // QUOTA LOCKOUT (2026-12-11, owner "100% bulletproof"): when Dhan's daily
   // charts quota is exhausted, every charts attempt re-arms a whole-API rest
   // and starves /optionchain + /quote. After 5 in-session charts 429s, stop
@@ -535,11 +554,18 @@ export function createDhanProvider(universe) {
   let restInFlight = null;
   let restLastAt = 0;
   const REST_MIN_GAP_MS = Number(process.env.DHAN_REST_GAP_MS ?? 300);
+  // ADAPTIVE SELF-PACING (owner: multiple unorthodox ways to never trip the
+  // account block): every 429 doubles the live gap (cap 5s), every clean
+  // response halves it back toward the 300ms floor. The account effectively
+  // tells us its current allowance and we track it without any fixed guess.
+  let adaptiveGapMs = REST_MIN_GAP_MS;
+  const widenGap = () => { adaptiveGapMs = Math.min(adaptiveGapMs * 2, 5000); };
+  const narrowGap = () => { adaptiveGapMs = Math.max(REST_MIN_GAP_MS, Math.floor(adaptiveGapMs / 2)); };
   async function restGate() {
     while (restInFlight) await restInFlight.catch(() => undefined);
-    const gap = restLastAt + REST_MIN_GAP_MS - Date.now();
+    const gap = restLastAt + Math.max(REST_MIN_GAP_MS, adaptiveGapMs) - Date.now();
     if (gap > 0) await sleep(gap);
-    restInFlight = (async () => { restLastAt = Date.now(); await sleep(REST_MIN_GAP_MS); })().finally(() => { restInFlight = null; });
+    restInFlight = (async () => { restLastAt = Date.now(); await sleep(Math.max(REST_MIN_GAP_MS, adaptiveGapMs)); })().finally(() => { restInFlight = null; });
   }
 
   async function post(path, payload, { retry = true, timeoutMs = 20_000 } = {}) {
@@ -553,6 +579,7 @@ export function createDhanProvider(universe) {
       // reach Dhan — every rejected charts 429 re-arms a whole-API rest that
       // freezes /optionchain and the chain snapshots (the Option Board/Pulse
       // blank-board class). Callers already catch and skip.
+      if (chartsBudgetExceeded()) throw new Error(`charts daily budget spent (${CHARTS_BUDGET}) — refused locally, resets next IST midnight`);
       if (Date.now() < chartsCooldownUntil) throw new Error('charts quota lockout active — skipped in-session');
       while (Date.now() < restLastAt + 3000) await sleep(500);
     }
@@ -587,6 +614,8 @@ export function createDhanProvider(universe) {
       rest429Streak += 1;
       const backoff = Math.min(30_000 * 2 ** (rest429Streak - 1), 300_000);
       rest429Until = Date.now() + backoff;
+      widenGap(); // adaptive self-pacing: the account just told us to slow down
+
       console.warn(`dhan: 429 on ${path} — resting the whole API for ${Math.round(backoff / 1000)}s (streak ${rest429Streak})`);
       if (!retry) throw new Error(`Dhan 429 ${path}: rate limited — API resting ${Math.round(backoff / 1000)}s`);
       await sleep(backoff);

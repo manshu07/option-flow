@@ -612,6 +612,7 @@ function trendSupportFor(card, nowMs) {
       const ce = at.map((t, i) => { const r = (snaps[i].strikes ?? []).find(r2 => r2.strike === strike); return r?.call?.ltp != null ? { at: t, close: r.call.ltp } : null; }).filter(Boolean);
       const pe = at.map((t, i) => { const r = (snaps[i].strikes ?? []).find(r2 => r2.strike === strike); return r?.put?.ltp != null ? { at: t, close: r.put.ltp } : null; }).filter(Boolean);
       snap = { mtime, ce, pe };
+      if (trendChainCache.size > 400) trendChainCache.clear(); // bounded cache
       trendChainCache.set(`${date}|${card.symbol}`, snap);
     }
     const read = combinedPremiumReadServer(snap.ce, snap.pe, card.side === 'PE' ? 'PE' : 'CE', nowMs);

@@ -116,7 +116,30 @@ export function persistFullOptionChainSnapshots(scanDir, snapshots) {
 
     const byTimestamp = new Map((previous?.snapshots ?? []).map(snapshot => [snapshot.capturedAt, snapshot]));
     for (const snapshot of captures) if (!byTimestamp.has(snapshot.capturedAt)) byTimestamp.set(snapshot.capturedAt, snapshot);
-    const next = [...byTimestamp.values()].sort((a, b) => a.capturedAt - b.capturedAt);
+    let next = [...byTimestamp.values()].sort((a, b) => a.capturedAt - b.capturedAt);
+    // Resource pass (owner 2026-12-14, additive): cap snapshots per file and
+    // keep only the ATM-window strikes with the fields consumers actually read
+    // (ltp/oi/prevOi/volume/iv/bid/ask/delta). Readers are field-lenient; the
+    // validator only requires finite ltp+oi per leg, which we always keep.
+    const MAX_SNAPSHOTS = Number(process.env.CHAIN_MAX_SNAPSHOTS ?? 360);
+    const STRIKE_WINDOW = Number(process.env.CHAIN_STRIKE_WINDOW ?? 30);
+    if (next.length > MAX_SNAPSHOTS) next = next.slice(-MAX_SNAPSHOTS);
+    for (const snapshot of next) {
+      const strikes = snapshot.strikes ?? [];
+      const atm = Number.isFinite(snapshot.atm) ? snapshot.atm : null;
+      let kept = strikes;
+      if (atm != null && strikes.length > STRIKE_WINDOW * 2 + 1) {
+        const sorted = [...strikes].sort((a, b) => a.strike - b.strike);
+        let base = 0; let bestDist = Infinity;
+        sorted.forEach((row, i) => { const d = Math.abs(row.strike - atm); if (d < bestDist) { bestDist = d; base = i; } });
+        kept = sorted.slice(Math.max(0, base - STRIKE_WINDOW), base + STRIKE_WINDOW + 1);
+      }
+      snapshot.strikes = kept.map(row => ({
+        strike: row.strike,
+        call: row.call ? (({ ltp, oi, prevOi, volume, iv, bid, ask, delta }) => ({ ltp, oi, prevOi, volume, iv, bid, ask, delta }))(row.call) : null,
+        put: row.put ? (({ ltp, oi, prevOi, volume, iv, bid, ask, delta }) => ({ ltp, oi, prevOi, volume, iv, bid, ask, delta }))(row.put) : null,
+      }));
+    }
     if (next.length === (previous?.snapshots.length ?? 0)) continue;
 
     fs.mkdirSync(dir, { recursive: true });

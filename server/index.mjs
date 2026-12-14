@@ -1600,6 +1600,7 @@ function replayManifest(date) {
 }
 
 const server = http.createServer((req, res) => {
+const chainResponseMemo = new Map(); // /api/chains 30s memo
   // PERF PROBE: route timing for the Rust-porting evidence (never breaks serving).
   perfMark(req, res);
   // A bad request never takes the server down: anything thrown is answered, and logged here.
@@ -1660,18 +1661,24 @@ async function handle(req, res) {
 
   // Combined-premium reference (owner 2026-12-14): today's captured chain for
   // one symbol, slimmed to the per-minute CE/PE ltp paths the popup chart draws.
+  const chainMemo = chainResponseMemo;
   const chainMatch = p.match(/^\/api\/chains\/([A-Z0-9&.-]+)$/);
   if (chainMatch) {
     try {
       const sym = chainMatch[1];
       const file = path.join(DATA_DIR, 'dhan', dayKeyFor(Date.now()), 'chains', `${sym}.json`);
+      // 30s memo: popups re-open constantly; the file only changes per minute.
+      const memo = chainMemo.get(sym);
+      if (memo && Date.now() - memo.at < 30_000) return send(res, 200, memo.body);
       const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
       const snaps = (raw.snapshots ?? []).map(s => ({
         at: s.capturedAt,
         spot: s.spot ?? null,
         strikes: (s.strikes ?? []).map(r => [r.strike, r.call?.ltp ?? null, r.put?.ltp ?? null]),
       }));
-      return send(res, 200, { underlying: sym, snapshots: snaps });
+      const body = { underlying: sym, snapshots: snaps };
+      chainMemo.set(sym, { at: Date.now(), body });
+      return send(res, 200, body);
     } catch {
       return send(res, 404, { error: `no captured chain for ${chainMatch[1]} today yet` });
     }
