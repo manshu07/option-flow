@@ -24,8 +24,8 @@ const store = JSON.parse(fs.readFileSync(obsPath, 'utf8'));
 const cards = store.cards || store;
 const card = cards.find(c => c && c.symbol === symbol && String(c.id).includes(date));
 if (!card) { console.error(`FAIL: no card for ${symbol} on ${date}`); process.exit(1); }
-if (card.outcome) { console.error(`REFUSE — already closed (${card.outcome.status} @ ${card.outcome.closePremium ?? '?'})`); process.exit(1); }
-if (!(Number.isFinite(close) && close > 0)) { console.error('REFUSE — close premium must be a positive number'); process.exit(1); }
+if (card.outcome && card.outcome.status && card.outcome.status !== 'open') { console.error(`REFUSE — already closed (${card.outcome.status} @ ${card.outcome.closePremium ?? '?'})`); process.exit(1); }
+// degenerate outcome {status:'open'} (restart-cycle artifact) counts as OPEN — closeCard clears it
 if (reason.trim().length < 5) { console.error('REFUSE — a real reason is mandatory (min 5 chars)'); process.exit(1); }
 
 const entry = Number(card.entry), sl = Number(card.sl);
