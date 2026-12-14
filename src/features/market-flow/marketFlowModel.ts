@@ -58,6 +58,43 @@ export const FEATURED_PER_SIDE = 3;
  * most of the board and the choice would change under the reader.
  */
 export const FEATURED_HOLD_SHARE = 0.9;
+
+/** Minimum CE/PE net divergence (as % of the traded leg's own premium) for the combined-premium read to call a trend. Env-tunable until the journal calibrates it from stored outcomes. */
+export const COMBINED_DIVERGENCE_MIN_PCT = Number(process.env.COMBINED_DIVERGENCE_MIN_PCT ?? 15);
+/** The divergence lookback window in minutes (owner: entry ke peeche ke ~30 min). */
+export const COMBINED_DIVERGENCE_WINDOW_MIN = Number(process.env.COMBINED_DIVERGENCE_WINDOW_MIN ?? 30);
+
+export interface CombinedPremiumRead {
+  /** Net CE−PE premium divergence over the window (₹). Positive = calls outpacing puts (up-trend support). */
+  divergence: number;
+  /** |divergence| as % of the traded leg's current premium. */
+  divergencePct: number;
+  read: 'supported' | 'wait';
+}
+
+/**
+ * Owner's combined-premium trend read (2026-12-14, TATAELXSI/EICHERMOT/AXISBANK
+ * references): a taken option is trend-supported when, over the lookback
+ * window, the traded leg's premium and the SAME-strike opposite leg's premium
+ * move APART (calls up + puts down for a CE; mirrored for a PE). Both lines
+ * flat side-by-side is sideways — exit/wait, no edge.
+ */
+export function combinedPremiumRead(own: readonly FlowCandle[], mirror: readonly FlowCandle[] | null | undefined, side: FlowSide | null): CombinedPremiumRead | null {
+  if (!mirror || mirror.length < 2 || own.length < 2) return null;
+  const since = own[own.length - 1].at - COMBINED_DIVERGENCE_WINDOW_MIN * MINUTE;
+  const ownWin = own.filter(c => c.at >= since);
+  const mirWin = mirror.filter(c => c.at >= since);
+  if (ownWin.length < 2 || mirWin.length < 2) return null;
+  const dOwn = ownWin[ownWin.length - 1].close - ownWin[0].close;
+  const dMirror = mirWin[mirWin.length - 1].close - mirWin[0].close;
+  const divergence = dOwn - dMirror;
+  const base = Math.max(1, Math.abs(own[own.length - 1].close));
+  const divergencePct = Math.round((Math.abs(divergence) / base) * 1000) / 10;
+  const dirSign = side === 'bearish' ? -1 : 1;
+  const read: 'supported' | 'wait' = divergencePct >= COMBINED_DIVERGENCE_MIN_PCT && divergence * dirSign > 0 ? 'supported' : 'wait';
+  return { divergence: Math.round(divergence * 100) / 100, divergencePct, read };
+}
+
 /** The session the chart and the readings span ends at 15:30 IST: later candles are the closing session's. */
 export const SESSION_END_MINUTE = 15 * 60 + 30;
 export const WINDOW_LABEL: Record<FlowWindow, string> = { day: 'Day', '1h': '1 hour', '15m': '15 minutes' };
@@ -172,6 +209,10 @@ export interface FlowStock {
   };
   /** Server PCR-history shift, joined only to the same market build timestamp. */
   pcrShift15m?: number | null;
+  /** Same-strike opposite-side premium path (Pulse contracts): the combined-premium chart's mirrored leg. */
+  mirrorCandles?: FlowCandle[] | null;
+  /** Owner's combined-premium trend read: CE/PE divergence over the last 30 minutes vs the trade's direction. */
+  combinedRead?: CombinedPremiumRead | null;
   support: FlowLevel | null;
   support2: FlowLevel | null;
   resistance: FlowLevel | null;

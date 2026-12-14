@@ -39,6 +39,8 @@ function epochOf(date: string, hhmm: string): number {
 
 /** Map Pulse contracts into the board's own MarketFlow shape so FlowDiagram
  *  renders the option-chain premium paths exactly like the futures board. */
+import { combinedPremiumRead } from '../market-flow/marketFlowModel';
+
 function buildPulseFlow(data: PulseData): MarketFlow {
   const strikesSet = [...new Set(data.contracts.map(c => c.strike))].sort((a, b) => a - b);
   const chainProfile = strikesSet.map(strike => {
@@ -47,6 +49,11 @@ function buildPulseFlow(data: PulseData): MarketFlow {
     return { strike, call: call?.oi ?? 0, put: put?.oi ?? 0 };
   });
   const stocks: FlowStock[] = [];
+  const byStrike = new Map<number, Map<string, PulseContract>>();
+  for (const c of data.contracts) {
+    const m = byStrike.get(c.strike) ?? new Map<string, PulseContract>();
+    m.set(c.side, c); byStrike.set(c.strike, m);
+  }
   for (const c of data.contracts) {
     const side: FlowStock['side'] = c.changePct > FLOOR_PCT ? 'bullish' : c.changePct < -FLOOR_PCT ? 'bearish' : null;
     const oiFrom = Math.round(c.oi / (1 + (c.oiChangePct ?? 0) / 100 || 1));
@@ -98,6 +105,17 @@ function buildPulseFlow(data: PulseData): MarketFlow {
       zone: zoneRead.zone,
       profile: chainProfile,
       zoneNote: zoneRead.note, checks,
+      // Combined-premium reference (owner 2026-12-14): the same-strike opposite
+      // side's premium path + the CE/PE divergence trend read.
+      mirrorCandles: (() => {
+        const mir = byStrike.get(c.strike)?.get(c.side === 'CE' ? 'PE' : 'CE');
+        return mir ? mir.path.map(pp => ({ at: epochOf(data.date, pp.t), close: pp.ltp, oi: mir.oi })) : null;
+      })(),
+      combinedRead: (() => {
+        const mir = byStrike.get(c.strike)?.get(c.side === 'CE' ? 'PE' : 'CE');
+        const ownC = c.path.map(pp => ({ at: epochOf(data.date, pp.t), close: pp.ltp, oi: c.oi }));
+        return combinedPremiumRead(ownC, mir ? mir.path.map(pp => ({ at: epochOf(data.date, pp.t), close: pp.ltp, oi: mir.oi })) : null, side);
+      })(),
       strength: 0, rank: null, candles,
     });
   }

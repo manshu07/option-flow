@@ -1334,3 +1334,14 @@
 .ui-flow .mf-status__bar i { background: var(--text); }
 .ui-flow :focus-visible { outline-color: var(--text); }
 .mf-dg__medians line { stroke: var(--text); opacity: 0.14; }
+
+/* Combined premium (owner 2026-12-14): CE up / PE mirrored trend-support block */
+.mf-popup__combined { margin: 8px 12px; padding: 6px 8px; border: 1px solid var(--line, rgba(128,128,128,.25)); border-radius: 8px; }
+.mf-popup__combined h4 { margin: 0 0 4px; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
+.mf-cp__zero { stroke: var(--text-muted); stroke-opacity: .5; stroke-dasharray: 3 3; }
+.mf-cp__own { stroke: #4aa3ff; }
+.mf-cp__mirror { stroke: #3b3f8f; }
+.mf-cp__read { margin: 2px 0 0; font-size: 11px; }
+.mf-cp__read.is-supported { color: #1a9e55; }
+.mf-cp__read.is-wait { color: #c98a1b; }
+.mf-cp__read small { color: var(--text-muted); }

@@ -111,6 +111,7 @@ export function FlowPopup({ flow, mode }: FlowPopupProps) {
         )}
       </header>
       <MiniChart stock={stock} window={flow.window} />
+      {stock.mirrorCandles && stock.combinedRead && <CombinedPremiumBlock stock={stock} />}
       <dl className="mf-popup__facts">
         <div><dt>Rank</dt><dd>{stock.rank != null && list ? <>#{stock.rank} <small>of {list.length} {stock.side === 'bullish' ? 'up' : 'down'}</small></> : <small>Flat, inside ±{flow.floorPct}%</small>}</dd></div>
         <div><dt>Build-up</dt><dd className={`mf-tone is-${stock.side ?? 'flat'}`}>{buildUpText(stock)}</dd></div>
@@ -252,5 +253,47 @@ function MiniChart({ stock, window: win }: { stock: FlowStock; window: MarketFlo
         </label>
       )}
     </div>
+  );
+}
+
+/**
+ * Owner's combined-premium reference (2026-12-14): the same-strike opposite
+ * side's premium path mirrored below the traded leg's own path — lines
+ * separating = trend supports the trade, both flat = sideways (wait). The
+ * read comes from combinedPremiumRead (30-minute CE/PE divergence, 15% gate).
+ */
+function CombinedPremiumBlock({ stock }: { stock: FlowStock }) {
+  const own = stock.candles ?? [];
+  const mir = stock.mirrorCandles ?? [];
+  const read = stock.combinedRead;
+  if (!read || own.length < 2 || mir.length < 2) return null;
+  const since = own[own.length - 1].at - 30 * MINUTE;
+  const o = own.filter(c => c.at >= since);
+  const m = mir.filter(c => c.at >= since);
+  if (o.length < 2 || m.length < 2) return null;
+  const w = 300; const h = 96; const pad = { top: 6, right: 10, bottom: 4, left: 6 };
+  const t0 = Math.min(o[0].at, m[0].at); const t1 = Math.max(o[o.length - 1].at, m[m.length - 1].at);
+  const vals = [...o.map(c => c.close), ...m.map(c => -c.close)];
+  const lo = Math.min(...vals); const hi = Math.max(...vals);
+  const range = Math.max(hi - lo, 1);
+  const x = (t: number) => pad.left + ((t - t0) / Math.max(1, t1 - t0)) * (w - pad.left - pad.right);
+  const y = (v: number) => pad.top + (1 - (v - lo) / range) * (h - pad.top - pad.bottom);
+  const line = (series: { at: number; close: number }[], neg: boolean) => series.map((c, i) => `${i ? 'L' : 'M'}${x(c.at).toFixed(1)},${y(neg ? -c.close : c.close).toFixed(1)}`).join(' ');
+  const cls = read.read === 'supported' ? 'is-supported' : 'is-wait';
+  const label = read.read === 'supported'
+    ? `Trend support ✓ — CE/PE divergence ₹${Math.abs(read.divergence)} (${read.divergencePct}%)`
+    : `Sideways — CE/PE divergence only ${read.divergencePct}% (wait)`;
+  return (
+    <section className={`mf-popup__combined ${cls}`} aria-label="Combined premium chart">
+      <h4>Combined premium</h4>
+      <svg width="100%" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`CE up, PE mirrored: ${label}`}>
+        <line x1={pad.left} x2={w - pad.right} y1={y(0)} y2={y(0)} className="mf-cp__zero" />
+        <path d={line(o, false)} className="mf-cp__own" fill="none" strokeWidth="1.6" />
+        <path d={line(m, true)} className="mf-cp__mirror" fill="none" strokeWidth="1.6" />
+        <circle className="mf-cp__own" cx={x(o[o.length - 1].at)} cy={y(o[o.length - 1].close)} r="2.5" />
+        <circle className="mf-cp__mirror" cx={x(m[m.length - 1].at)} cy={y(-m[m.length - 1].close)} r="2.5" />
+      </svg>
+      <p className={`mf-cp__read ${cls}`}>{label}<small> · Calls up / Puts mirrored, last 30 min</small></p>
+    </section>
   );
 }
