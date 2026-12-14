@@ -41,9 +41,9 @@ function loadSnapshots(date) {
     const snaps = [];
     for (let i = 0; i < index.length; i++) {
       if (offsets[i] < 0) continue;
-      const start = offsets[i] + `"${index[i][0]}":`.length;
+      const start = offsets[i] + `"${index[i][0]}":`.length - 1;
       const end = i + 1 < offsets.length && offsets[i + 1] > 0 ? offsets[i + 1] - `,"${index[i + 1][0]}":`.length : buf.length;
-      try { const s = JSON.parse(buf.slice(start, end).toString('utf8')); if (s?.date === date) snaps.push(s); } catch {}
+      try { const s = JSON.parse(buf.slice(start, end).toString('utf8').replace(/,\s*$/, "")); if (s?.date === date) snaps.push(s); } catch {}
     }
     return { snaps: snaps.sort((a, b) => a.t - b.t), source: 'archive', dir: gz, futures: {} };
   }
