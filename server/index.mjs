@@ -1599,8 +1599,8 @@ function replayManifest(date) {
   };
 }
 
+const chainResponseMemo = new Map(); // /api/chains 30s memo (module scope — handle() reads it)
 const server = http.createServer((req, res) => {
-const chainResponseMemo = new Map(); // /api/chains 30s memo
   // PERF PROBE: route timing for the Rust-porting evidence (never breaks serving).
   perfMark(req, res);
   // A bad request never takes the server down: anything thrown is answered, and logged here.
@@ -1674,9 +1674,24 @@ async function handle(req, res) {
       const snaps = (raw.snapshots ?? []).map(s => ({
         at: s.capturedAt,
         spot: s.spot ?? null,
-        strikes: (s.strikes ?? []).map(r => [r.strike, r.call?.ltp ?? null, r.put?.ltp ?? null]),
+        atm: s.atm ?? null,
+        strikes: (s.strikes ?? []).map(r => [r.strike, r.call?.ltp ?? null, r.put?.ltp ?? null, r.call?.volume ?? null, r.put?.volume ?? null]),
       }));
-      const body = { underlying: sym, snapshots: snaps };
+      // VWAP four-read (owner framework): futures direction + CE/PE strength + straddle decay/expansion
+      let vwap = null;
+      try {
+        const futFile = path.join(DATA_DIR, 'dhan', dayKeyFor(Date.now()), 'futures', `${sym}.json`);
+        const futRaw = JSON.parse(fs.readFileSync(futFile, 'utf8'));
+        const futCandles = (futRaw.months?.[0]?.candles ?? []).map(c => ({ at: c.at, close: c.close, volume: c.volume }));
+        const chainSnaps = (raw.snapshots ?? []).map(s2 => ({
+          capturedAt: s2.capturedAt,
+          strikes: (s2.strikes ?? []).map(r => ({ strike: r.strike, call: { ltp: r.call?.ltp, volume: r.call?.volume }, put: { ltp: r.put?.ltp, volume: r.put?.volume } })),
+        }));
+        const atmStrike = snaps.at(-1)?.atm ?? null;
+        const { vwapFourRead } = await import('./vwapRead.mjs');
+        vwap = vwapFourRead(chainSnaps, futCandles, atmStrike, null);
+      } catch (e) { vwap = { verdict: null, note: String(e?.message || e).slice(0, 60) }; }
+      const body = { underlying: sym, snapshots: snaps, vwap };
       chainMemo.set(sym, { at: Date.now(), body });
       return send(res, 200, body);
     } catch {
