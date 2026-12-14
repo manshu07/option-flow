@@ -111,7 +111,7 @@ export function FlowPopup({ flow, mode }: FlowPopupProps) {
         )}
       </header>
       <MiniChart stock={stock} window={flow.window} />
-      {stock.mirrorCandles && stock.combinedRead && <CombinedPremiumBlock stock={stock} />}
+      {<CombinedPremiumBlock stock={stock} />}
       <dl className="mf-popup__facts">
         <div><dt>Rank</dt><dd>{stock.rank != null && list ? <>#{stock.rank} <small>of {list.length} {stock.side === 'bullish' ? 'up' : 'down'}</small></> : <small>Flat, inside ±{flow.floorPct}%</small>}</dd></div>
         <div><dt>Build-up</dt><dd className={`mf-tone is-${stock.side ?? 'flat'}`}>{buildUpText(stock)}</dd></div>
