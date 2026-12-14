@@ -266,21 +266,26 @@ function MiniChart({ stock, window: win }: { stock: FlowStock; window: MarketFlo
  * underlyings use the ATM pair — both fetch /api/chains/<underlying> (today's
  * captured chain, slimmed CE/PE ltp paths, module-cached per symbol).
  */
-const chainCache = new Map<string, Promise<{ at: number; ce: (number | null)[]; pe: (number | null)[]; strikes: number[]; spot: number | null }>>();
-function fetchChainPaths(underlying: string) {
-  let hit = chainCache.get(underlying);
-  if (!hit) {
-    hit = fetch(`/api/chains/${encodeURIComponent(underlying)}`).then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))))).then((d: { snapshots: Array<{ at: number; strikes: Array<[number, number | null, number | null]>; spot: number | null }> }) => {
+const chainCache = new Map<string, Promise<ChainPaths>>();
+interface ChainPaths { at: number[]; ce: Array<number | null>; pe: Array<number | null>; strikes: number[]; spot: number | null }
+function fetchChainPaths(underlying: string): Promise<ChainPaths> {
+  const hit = chainCache.get(underlying);
+  if (hit) return hit;
+  const p = fetch(`/api/chains/${encodeURIComponent(underlying)}`)
+    .then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+    .then((d: { snapshots: Array<{ at: number; strikes: Array<[number, number | null, number | null]>; spot: number | null }> }): ChainPaths => {
+      const at = d.snapshots.map(s => s.at);
       const strikes = [...new Set(d.snapshots.flatMap(s => s.strikes.map(r => r[0])))].sort((a, b) => a - b);
-      const ce = strikes.map(st => { const row = d.snapshots.map(s => s.strikes.find(r => r[0] === st)?.[1]).filter(v => v != null); return row.length ? row[row.length - 1] : null; });
-      const pe = strikes.map(st => { const row = d.snapshots.map(s => s.strikes.find(r => r[0] === st)?.[2]).filter(v => v != null); return row.length ? row[row.length - 1] : null; });
-      const spot = d.snapshots.at(-1)?.spot ?? null;
-      return { at: d.snapshots.map(s => s.at), ce, pe, strikes, spot };
+      const lastOf = (side: 1 | 2) => strikes.map(st => {
+        let v: number | null = null;
+        for (const s of d.snapshots) { const row = s.strikes.find(r => r[0] === st); if (row && row[side] != null) v = row[side]; }
+        return v;
+      });
+      return { at, ce: lastOf(1), pe: lastOf(2), strikes, spot: d.snapshots.at(-1)?.spot ?? null };
     });
-    chainCache.set(underlying, hit);
-    hit.catch(() => chainCache.delete(underlying));
-  }
-  return hit;
+  chainCache.set(underlying, p);
+  p.catch(() => chainCache.delete(underlying));
+  return p;
 }
 
 function strikeSeries(chain: { at: number[]; ce: (number | null)[]; pe: (number | null)[]; strikes: number[] }, strike: number) {
