@@ -57,6 +57,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import fsp from 'node:fs/promises';
+import { combinedPremiumReadServer } from './combinedPremium.mjs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -1696,6 +1697,37 @@ async function handle(req, res) {
       return send(res, 200, body);
     } catch {
       return send(res, 404, { error: `no captured chain for ${chainMatch[1]} today yet` });
+    }
+  }
+
+  // Combined-premium paths from Dhan direct (owner: "CE/PE ka graph bhi ana
+  // chahiye, Dhan ke pas se le sakte he"): resolve the option instrument in
+  // the scrip master, pull its intraday chart, return CE/PE paths + the
+  // server-side combined read. 30s memo per key (popup re-opens are frequent).
+  const premMatch = p.match(/^\/api\/option-premium\/([A-Z0-9&.-]+)\/(\d+)\/(CE|PE)(?:\/(\d{4}-\d{2}-\d{2}))?$/);
+  if (premMatch) {
+    try {
+      const [, underlying, strikeStr, side, expiryQ] = premMatch;
+      const strike = Number(strikeStr);
+      const memoKey = `${underlying}|${strike}|${side}|${expiryQ ?? ''}`;
+      const memo = chainResponseMemo.get('pm:' + memoKey);
+      if (memo && Date.now() - memo.at < 30_000) return send(res, 200, memo.body);
+      const masterCsv = path.join(ROOT, 'data', '.dhan-master.csv');
+      const session = expiryQ ?? new Date(Date.now() + 19_800_000).toISOString().slice(0, 10);
+      const legs = {};
+      for (const leg of ['CE', 'PE']) {
+        const row = optionRowFor(masterCsv, underlying, strike, leg, session);
+        if (!row) continue;
+        const candles = await provider.chartsIntraday({ securityId: row.securityId, exchangeSegment: row.exchangeSegment, instrument: row.instrument, fromDate: session, toDate: session });
+        legs[leg] = candles.map(c2 => ({ at: c2.at, close: c2.close }));
+      }
+      const ce = legs.CE ?? []; const pe = legs.PE ?? [];
+      const read = ce.length >= 2 && pe.length >= 2 ? combinedPremiumReadServer(ce, pe, side === 'PE' ? 'PE' : 'CE') : null;
+      const body = { underlying, strike, side: side ?? null, session, ce, pe, read };
+      chainResponseMemo.set('pm:' + memoKey, { at: Date.now(), body });
+      return send(res, 200, body);
+    } catch (error) {
+      return send(res, 500, { error: String(error?.message || error).slice(0, 80) });
     }
   }
 

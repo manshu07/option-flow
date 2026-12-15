@@ -1801,6 +1801,23 @@ export function createDhanProvider(universe) {
       return { restCalls: usage.restCalls, rest429: usage.rest429, packets: usage.packets, packetMb: Math.round(usage.packetBytes / 1_048_576), heapMb: usage.lastHeapMb, peakHeapMb: usage.peakHeapMb, since: usage.startedAt };
     },
 
+    /**
+     * Option-instrument intraday premium candles (owner: CE/PE combined chart
+     * from Dhan direct). Goes through post() — global REST gate, adaptive
+     * pacing, charts budget and quota lockout all apply automatically.
+     */
+    async chartsIntraday(body) {
+      const data = await post('/charts/intraday', { instrument: 'OPTSTK', interval: 1, oi: true, ...body });
+      const payload = 'status' in (data ?? {}) ? data.data : data;
+      const candles = [];
+      const close = payload?.close ?? []; const tms = payload?.timestamp ?? payload?.timestamps ?? [];
+      const vol = payload?.volume ?? [];
+      for (let i = 0; i < close.length; i++) {
+        const at = Number(tms[i]); const close = Number(close[i]);
+        if (Number.isFinite(at) && Number.isFinite(close) && close > 0) candles.push({ at, close, volume: Number(vol[i]) || 0 });
+      }
+      return candles;
+    },
     async optionChain(u, expiry) {
       await bootCrawlPace();
       const held = entry(u.symbol);
