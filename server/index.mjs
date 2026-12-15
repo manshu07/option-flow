@@ -58,6 +58,7 @@ import fs from 'node:fs';
 import zlib from 'node:zlib';
 import fsp from 'node:fs/promises';
 import { combinedPremiumReadServer } from './combinedPremium.mjs';
+import { optionRowFor } from './optionMaster.mjs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
