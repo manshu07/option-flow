@@ -950,6 +950,9 @@ let vixAt = 0;
     quotesInFlight = (async () => {
       const body = {};
       for (const [seg, ids] of bySeg) body[seg] = ids.slice(0, 1000);
+      // India VIX rides the shared poll — never a dedicated quote call.
+      if (!body.IDX_I) body.IDX_I = [];
+      if (!body.IDX_I.includes(21)) body.IDX_I.push(21);
       const fresh = {};
       try {
         const data = await post('/marketfeed/quote', body);
@@ -1818,25 +1821,22 @@ let vixAt = 0;
       return { restCalls: usage.restCalls, rest429: usage.rest429, packets: usage.packets, packetMb: Math.round(usage.packetBytes / 1_048_576), heapMb: usage.lastHeapMb, peakHeapMb: usage.peakHeapMb, since: usage.startedAt };
     },
 
-    // India VIX (IDX_I scrip 21) — cheap quote-class REST poll, 60s cache.
-    // Owner 2026-12-15: VIX lives on the Pulse status strip.
+    // India VIX (IDX_I scrip 21) — rides the SHARED ensureQuotes poll (owner
+    // 2026-12-15 fix: a dedicated VIX POST doubled the quote-class demand and
+    // 429-stormed /marketfeed/quote). No extra REST call of its own.
     async vixQuote() {
       if (vix && Date.now() - vixAt < 60_000) return vix;
-      try {
-        const data = await post('/marketfeed/quote', { IDX_I: [21] });
-        const q = data?.IDX_I?.['21'];
-        if (!q) return vix;
-        vix = {
-          value: Number(q.last_price),
-          prevClose: Number(q.ohlc?.prev_close ?? q.prev_close),
-          changePct: q.ohlc?.prev_close ? Math.round(((Number(q.last_price) - Number(q.ohlc.prev_close)) / Number(q.ohlc.prev_close)) * 10000) / 100 : null,
-          at: Date.now(),
-        };
-        vixAt = Date.now();
-        return vix;
-      } catch {
-        return vix;
-      }
+      const quotes = await ensureQuotes();
+      const q = quotes?.IDX_I?.['21'];
+      if (!q) return vix;
+      vix = {
+        value: Number(q.last_price),
+        prevClose: Number(q.ohlc?.prev_close ?? q.prev_close),
+        changePct: q.ohlc?.prev_close ? Math.round(((Number(q.last_price) - Number(q.ohlc.prev_close)) / Number(q.ohlc.prev_close)) * 10000) / 100 : null,
+        at: Date.now(),
+      };
+      vixAt = Date.now();
+      return vix;
     },
 
     /** WS-only live chain (owner 2026-12-15 quota-free premium paths): the
