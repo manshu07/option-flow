@@ -356,11 +356,13 @@ function CombinedPremiumBlock({ stock }: { stock: FlowStock }) {
     }
     return () => { alive = false; };
   }, [stock.symbol]);
-  if (failed) return null;
-  if (!data) return <section className="mf-popup__combined" aria-label="Combined premium chart"><p className="mf-cp__read"><small>Loading combined premium…</small></p></section>;
+  // Chains fetch failing must NOT kill the Dhan-direct premium path — stocks
+  // often have no captured chain file yet, but /api/option-premium still works.
+  if (failed && !paths && !vwap) return null;
+  if (!data && !paths) return <section className="mf-popup__combined" aria-label="Combined premium chart"><p className="mf-cp__read"><small>Loading combined premium…</small></p></section>;
   // paths may come from the Dhan-direct option-premium endpoint (cards) —
   // otherwise fall back to the captured chain series (ATM pair for tiles).
-  const chartPaths = paths ?? (() => {
+  const chartPaths = paths ?? (data ? (() => {
     let ceStrike = wantStrike; let peStrike = wantStrike;
     if (ceStrike == null && stock.spot) {
       const above = data.strikes.filter(st => st >= stock.spot);
@@ -374,7 +376,7 @@ function CombinedPremiumBlock({ stock }: { stock: FlowStock }) {
     const sideF: FlowSide = stock.side ?? (stock.changePct != null && stock.changePct < 0 ? 'bearish' : 'bullish');
     const read = combinedPremiumRead(cePath, pePath, sideF);
     return cePath.length >= 2 && pePath.length >= 2 && read ? { ce: cePath, pe: pePath, read } : null;
-  })();
+  })() : null);
   if (!chartPaths && !vwap) return null;
   return (<>
     {vwap && <VwapChips vwap={vwap} />}
