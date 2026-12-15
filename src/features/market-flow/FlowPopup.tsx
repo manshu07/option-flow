@@ -391,7 +391,7 @@ function CombinedPremiumEmbedded({ stock }: { stock: FlowStock }) {
   if (!read || own.length < 2 || mir.length < 2) return null;
   // Owner reference (Dhan app): the chart draws the FULL session path; the
   // verdict chip stays the 30-min entry read.
-  return <CombinedPremiumChart cePath={own} pePath={mir} read={read} windowNote="full session" />;
+  return <CombinedPremiumChart cePath={[...own]} pePath={[...mir]} read={read} windowNote="full session" />;
 }
 
 function CombinedPremiumChart({ cePath, pePath, read, windowNote }: { cePath: Array<{ at: number; close: number }>; pePath: Array<{ at: number; close: number }>; read: NonNullable<ReturnType<typeof combinedPremiumRead>>; windowNote?: string }) {
