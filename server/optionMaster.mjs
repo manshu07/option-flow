@@ -24,7 +24,7 @@ function buildIndex(csvPath) {
     // may itself contain '-' (M&M), so match from the ENDS instead of splitting.
     const strike = Number(f[9]);
     const expiryDate = (f[8] ?? '').slice(0, 10);
-    const m = sm.match(/-(\d{4,6})-(CE|PE)$/);
+    const m = sm.match(/-(\d{1,6}(?:\.\d+)?)-(CE|PE)$/);
     if (!m || Number(m[1]) !== strike || m[2] !== side) continue;
     const head = sm.slice(0, sm.length - m[0].length); // `ABB-Jan2027` / `NIFTY-Dec2026` (m[0] already includes the leading '-')
     const underlying = head.replace(/-(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\d{4}$/, '');
