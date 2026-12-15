@@ -367,6 +367,8 @@ export function createDhanProvider(universe) {
   let chartsCooldownUntil = 0;
   let charts429Streak = 0;
   let chartGapMs = 3000;
+let vix = null;
+let vixAt = 0;
   // DAILY CHARTS BUDGET (owner: unorthodox ways to never trip the block): the
   // charts class gets a fixed daily allowance (IST midnight reset). Proactive —
   // once spent, charts calls are refused locally until reset, so the quota
@@ -1814,6 +1816,27 @@ export function createDhanProvider(universe) {
     getUsage() {
       // No logging here — /api/status is polled; the 5-minute tick owns the log line.
       return { restCalls: usage.restCalls, rest429: usage.rest429, packets: usage.packets, packetMb: Math.round(usage.packetBytes / 1_048_576), heapMb: usage.lastHeapMb, peakHeapMb: usage.peakHeapMb, since: usage.startedAt };
+    },
+
+    // India VIX (IDX_I scrip 21) — cheap quote-class REST poll, 60s cache.
+    // Owner 2026-12-15: VIX lives on the Pulse status strip.
+    async vixQuote() {
+      if (vix && Date.now() - vixAt < 60_000) return vix;
+      try {
+        const data = await post('/marketfeed/quote', { IDX_I: [21] });
+        const q = data?.IDX_I?.['21'];
+        if (!q) return vix;
+        vix = {
+          value: Number(q.last_price),
+          prevClose: Number(q.ohlc?.prev_close ?? q.prev_close),
+          changePct: q.ohlc?.prev_close ? Math.round(((Number(q.last_price) - Number(q.ohlc.prev_close)) / Number(q.ohlc.prev_close)) * 10000) / 100 : null,
+          at: Date.now(),
+        };
+        vixAt = Date.now();
+        return vix;
+      } catch {
+        return vix;
+      }
     },
 
     /** WS-only live chain (owner 2026-12-15 quota-free premium paths): the

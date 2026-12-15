@@ -19,6 +19,7 @@ interface PulseContract {
 interface PulseData {
   date: string; underlying: string; expiry: string; spot: number | null; prevClose: number | null;
   pcr: number | null; maxPain: number | null; putWall: number | null; callWall: number | null;
+  vix?: { value: number | null; prevClose?: number; changePct?: number | null; at?: number } | null;
   straddle: number | null; callOiChangeAvg: number; putOiChangeAvg: number;
   iv: number | null; ivChange: number | null;
   bias: number; buckets: Record<string, number | null>; atmStrike: number | null;
@@ -247,5 +248,21 @@ function stripCards(data: PulseData): StripCard[] {
     { label: 'CALL OI CHANGE', value: fmtPct(data.callOiChangeAvg), sub: 'today, weighted', tone: data.callOiChangeAvg != null && data.callOiChangeAvg < 0 ? 'down' : 'flat' },
     { label: 'PUT OI CHANGE', value: fmtPct(data.putOiChangeAvg), sub: 'today, weighted', tone: data.putOiChangeAvg != null && data.putOiChangeAvg > 0 ? 'up' : 'flat' },
     { label: 'UP / DOWN', value: `${data.upCount} / ${data.downCount}`, sub: `of ${data.total} contracts`, tone: data.upCount > data.downCount ? 'up' : data.downCount > data.upCount ? 'down' : 'flat' },
+    ...(
+      data.vix?.value != null
+        ? [{
+            label: 'INDIA VIX',
+            value: data.vix.value.toFixed(2),
+            sub: data.vix.changePct == null
+              ? 'volatility meter'
+              : data.vix.changePct > 1
+                ? `fear rising ${fmtPct(data.vix.changePct)} — premiums expand`
+                : data.vix.changePct < -1
+                  ? `fear cooling ${fmtPct(data.vix.changePct)} — decay day`
+                  : `stable ${fmtPct(data.vix.changePct)} — normal theta`,
+            tone: data.vix.changePct == null ? 'flat' : data.vix.changePct > 1 ? 'down' : data.vix.changePct < -1 ? 'up' : 'flat',
+          } as StripCard]
+        : []
+    ),
   ];
 }

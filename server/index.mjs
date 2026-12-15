@@ -1744,6 +1744,10 @@ async function handle(req, res) {
 
   if (p === '/api/pulse') {
     const body = buildPulseCached({ scanDir: path.join(DATA_DIR, 'dhan'), date: dayKeyFor(Date.now()), underlying: 'NIFTY' });
+    if (body && typeof provider.vixQuote === 'function') {
+      // Owner 2026-12-15: India VIX on the Pulse strip (60s-cached quote).
+      body.vix = await provider.vixQuote();
+    }
     return send(res, body ? 200 : 503, body ?? { error: 'Pulse: no captured chain for today yet.' });
   }
 
@@ -1864,6 +1868,11 @@ async function handle(req, res) {
     } catch (error) {
       return send(res, 500, { error: String(error?.message || error).slice(0, 80) });
     }
+  }
+
+  if (p === '/api/vix') {
+    const vix = typeof provider.vixQuote === 'function' ? await provider.vixQuote() : null;
+    return send(res, 200, vix ?? { value: null });
   }
 
   if (p === '/api/status') {
