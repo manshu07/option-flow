@@ -1339,8 +1339,14 @@
 .mf-popup__combined { margin: 8px 12px; padding: 6px 8px; border: 1px solid var(--line, rgba(128,128,128,.25)); border-radius: 8px; }
 .mf-popup__combined h4 { margin: 0 0 4px; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
 .mf-cp__zero { stroke: var(--text-muted); stroke-opacity: .5; stroke-dasharray: 3 3; }
-.mf-cp__own { stroke: #4aa3ff; }
-.mf-cp__mirror { stroke: #3b3f8f; }
+.mf-cp__own { stroke: #1a9e55; }
+.mf-cp__mirror { stroke: #c23a3a; }
+.mf-cp__svg { width: 100%; height: auto; display: block; }
+.mf-cp__pct { font-size: 11px; fill: var(--text-muted); }
+.mf-cp__pct--hi { fill: #1a9e55; }
+.mf-cp__pct--lo { fill: #c23a3a; }
+.mf-cp__tlabel { font-size: 10px; fill: var(--text-muted); }
+.mf-cp__win { text-transform: none; letter-spacing: 0; color: var(--text-muted); font-weight: 400; }
 .mf-cp__read { margin: 2px 0 0; font-size: 11px; }
 .mf-cp__read.is-supported { color: #1a9e55; }
 .mf-cp__read.is-wait { color: #c98a1b; }

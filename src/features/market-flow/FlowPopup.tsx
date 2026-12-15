@@ -380,7 +380,7 @@ function CombinedPremiumBlock({ stock }: { stock: FlowStock }) {
   if (!chartPaths && !vwap) return null;
   return (<>
     {vwap && <VwapChips vwap={vwap} />}
-    {chartPaths?.read && <CombinedPremiumChart cePath={chartPaths.ce} pePath={chartPaths.pe} read={chartPaths.read} />}
+    {chartPaths?.read && <CombinedPremiumChart cePath={chartPaths.ce} pePath={chartPaths.pe} read={chartPaths.read} windowNote="full session" />}
   </>);
 }
 
@@ -389,35 +389,44 @@ function CombinedPremiumEmbedded({ stock }: { stock: FlowStock }) {
   const mir = stock.mirrorCandles ?? [];
   const read = stock.combinedRead;
   if (!read || own.length < 2 || mir.length < 2) return null;
-  const since = own[own.length - 1].at - 30 * MINUTE;
-  return <CombinedPremiumChart cePath={own.filter(c => c.at >= since)} pePath={mir.filter(c => c.at >= since)} read={read} />;
+  // Owner reference (Dhan app): the chart draws the FULL session path; the
+  // verdict chip stays the 30-min entry read.
+  return <CombinedPremiumChart cePath={own} pePath={mir} read={read} windowNote="full session" />;
 }
 
-function CombinedPremiumChart({ cePath, pePath, read }: { cePath: Array<{ at: number; close: number }>; pePath: Array<{ at: number; close: number }>; read: NonNullable<ReturnType<typeof combinedPremiumRead>> }) {
+function CombinedPremiumChart({ cePath, pePath, read, windowNote }: { cePath: Array<{ at: number; close: number }>; pePath: Array<{ at: number; close: number }>; read: NonNullable<ReturnType<typeof combinedPremiumRead>>; windowNote?: string }) {
   if (cePath.length < 2 || pePath.length < 2) return null;
-  const w = 300; const h = 96; const pad = { top: 6, right: 10, bottom: 4, left: 6 };
+  const w = 640; const h = 240; const pad = { top: 22, right: 14, bottom: 10, left: 46 };
   const t0 = Math.min(cePath[0].at, pePath[0].at); const t1 = Math.max(cePath[cePath.length - 1].at, pePath[pePath.length - 1].at);
   const vals = [...cePath.map(c => c.close), ...pePath.map(c => -c.close)];
   const lo = Math.min(...vals); const hi = Math.max(...vals);
   const range = Math.max(hi - lo, 1);
+  // ±% scale labels like the Dhan reference: premium change vs the session's
+  // first CE print (the base both legs are mirrored around).
+  const base = Math.max(1, Math.abs(cePath[0].close) || Math.abs(pePath[0].close));
+  const pct = (v: number) => `${v >= 0 ? '+' : ''}${Math.round((v / base) * 1000) / 10}%`;
   const x = (t: number) => pad.left + ((t - t0) / Math.max(1, t1 - t0)) * (w - pad.left - pad.right);
   const y = (v: number) => pad.top + (1 - (v - lo) / range) * (h - pad.top - pad.bottom);
   const line = (series: { at: number; close: number }[], neg: boolean) => series.map((c, i) => `${i ? 'L' : 'M'}${x(c.at).toFixed(1)},${y(neg ? -c.close : c.close).toFixed(1)}`).join(' ');
   const cls = read.read === 'supported' ? 'is-supported' : 'is-wait';
   const label = read.read === 'supported'
-    ? `Trend support ✓ — CE/PE divergence ₹${Math.abs(read.divergence)} (${read.divergencePct}%)`
-    : `Sideways — CE/PE divergence only ${read.divergencePct}% (wait)`;
+    ? `Trend support ✓ — 30-min CE/PE divergence ₹${Math.abs(read.divergence)} (${read.divergencePct}%)`
+    : `Sideways — 30-min CE/PE divergence only ${read.divergencePct}% (wait)`;
+  const time = (t: number) => new Date(t + 5.5 * 3600_000).toISOString().slice(11, 16);
   return (
     <section className={`mf-popup__combined ${cls}`} aria-label="Combined premium chart">
-      <h4>Combined premium</h4>
-      <svg width="100%" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`CE up, PE mirrored: ${label}`}>
+      <h4>Combined premium{windowNote ? <span className="mf-cp__win"> · {windowNote}</span> : null}</h4>
+      <svg viewBox={`0 0 ${w} ${h}`} className="mf-cp__svg" role="img" preserveAspectRatio="none">
         <line x1={pad.left} x2={w - pad.right} y1={y(0)} y2={y(0)} className="mf-cp__zero" />
-        <path d={line(cePath, false)} className="mf-cp__own" fill="none" strokeWidth="1.6" />
-        <path d={line(pePath, true)} className="mf-cp__mirror" fill="none" strokeWidth="1.6" />
-        <circle className="mf-cp__own" cx={x(cePath[cePath.length - 1].at)} cy={y(cePath[cePath.length - 1].close)} r="2.5" />
-        <circle className="mf-cp__mirror" cx={x(pePath[pePath.length - 1].at)} cy={y(-pePath[pePath.length - 1].close)} r="2.5" />
+        <text x={pad.left - 4} y={pad.top + 4} textAnchor="end" className="mf-cp__pct mf-cp__pct--hi">{pct(hi)}</text>
+        <text x={pad.left - 4} y={h - pad.bottom} textAnchor="end" className="mf-cp__pct mf-cp__pct--lo">{pct(lo)}</text>
+        <text x={pad.left - 4} y={y(0) + 3} textAnchor="end" className="mf-cp__pct">0%</text>
+        <path d={line(cePath, false)} fill="none" strokeWidth={1.6} className="mf-cp__own" />
+        <path d={line(pePath, true)} fill="none" strokeWidth={1.6} className="mf-cp__mirror" />
+        <text x={pad.left} y={h - 1} className="mf-cp__tlabel">{time(t0)}</text>
+        <text x={w - pad.right} y={h - 1} textAnchor="end" className="mf-cp__tlabel">{time(t1)}</text>
       </svg>
-      <p className={`mf-cp__read ${cls}`}>{label}<small> · Calls up / Puts mirrored, last 30 min</small></p>
+      <p className={`mf-cp__read ${cls}`}>{label}</p>
     </section>
   );
 }
