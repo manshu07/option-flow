@@ -59,6 +59,46 @@ import zlib from 'node:zlib';
 import fsp from 'node:fs/promises';
 import { combinedPremiumReadServer } from './combinedPremium.mjs';
 import { optionRowFor, optionStrikesFor } from './optionMaster.mjs';
+import { readPremium, storePremium } from './premiumStore.mjs';
+
+// ── ATM combined-premium warm sweep (owner 2026-12-15 "sab instruments me
+// gaps nahi"): one symbol per pass, round-robin over the universe during
+// market hours. Each charts fetch returns the FULL session path, so even a
+// slow sweep builds complete CE/PE curves for every instrument, and popups
+// serve disk-first instantly instead of queueing behind Dhan pacing.
+let premiumCursor = 0;
+async function warmOnePremium() {
+  if (!isMarketSessionTime(Date.now())) return;
+  if (typeof provider.chartsIntraday !== 'function') return;
+  const symbols = universe.map(u => u.symbol);
+  if (!symbols.length) return;
+  const session = getLatestTradingSessionDate(new Date(Date.now()));
+  for (let tried = 0; tried < symbols.length; tried++) {
+    const symbol = symbols[premiumCursor % symbols.length];
+    premiumCursor++;
+    try {
+      const masterCsv = path.join(ROOT, 'data', '.dhan-master.csv');
+      const spotItem = state.latest?.series?.find(item => item.s === symbol);
+      const spot = Number(spotItem?.sp);
+      const strikes = optionStrikesFor(masterCsv, symbol);
+      if (!Number.isFinite(spot) || !strikes?.length) continue;
+      const atmStrike = strikes.reduce((best, s) => (Math.abs(s - spot) < Math.abs(best - spot) ? s : best), strikes[0]);
+      const legs = {};
+      for (const leg of ['CE', 'PE']) {
+        const row = optionRowFor(masterCsv, symbol, atmStrike, leg, session);
+        if (!row) continue;
+        const candles = await provider.chartsIntraday({ securityId: row.securityId, exchangeSegment: row.exchangeSegment, instrument: row.instrument, fromDate: session, toDate: session });
+        legs[leg] = candles.map(c2 => ({ at: c2.at, close: c2.close }));
+      }
+      if (!legs.CE?.length || !legs.PE?.length) continue;
+      const read = combinedPremiumReadServer(legs.CE, legs.PE, 'CE');
+      storePremium(SCAN_DIR, session, { symbol, strike: atmStrike, session, updatedAt: Date.now(), ce: legs.CE, pe: legs.PE, read });
+      return;
+    } catch { /* pacing/lockout — next pass retries the next symbol */ }
+  }
+}
+const premiumWarmTimer = setInterval(() => { warmOnePremium().catch(() => {}); }, 25_000);
+premiumWarmTimer.unref?.();
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -1710,6 +1750,13 @@ async function handle(req, res) {
     try {
       const [, underlying, strikeStr, side, expiryQ] = premMatch;
       const strike = Number(strikeStr);
+      // Disk-first: the warm sweep stores each symbol's ATM curve — serve it
+      // instantly when the requested strike matches, no Dhan queue wait.
+      const stored = readPremium(SCAN_DIR, getLatestTradingSessionDate(new Date()), underlying);
+      if (stored && Number(stored.strike) === strike && stored.ce.length >= 2 && stored.pe.length >= 2) {
+        const body = { underlying, strike, side: side ?? null, session: stored.session, ce: stored.ce, pe: stored.pe, read: combinedPremiumReadServer(stored.ce, stored.pe, side === 'PE' ? 'PE' : 'CE'), stored: true };
+        return send(res, 200, body);
+      }
       const memoKey = `${underlying}|${strike}|${side}|${expiryQ ?? ''}`;
       const memo = chainResponseMemo.get('pm:' + memoKey);
       if (memo && Date.now() - memo.at < 30_000) return send(res, 200, memo.body);
@@ -1738,6 +1785,13 @@ async function handle(req, res) {
   if (atmMatch) {
     try {
       const [, underlying, side] = atmMatch;
+      // Disk-first (warm sweep): instant serve, popups never queue on Dhan.
+      const sessionNow = getLatestTradingSessionDate(new Date());
+      const stored = readPremium(SCAN_DIR, sessionNow, underlying);
+      if (stored?.ce?.length >= 2 && stored?.pe?.length >= 2) {
+        const body = { underlying, strike: stored.strike, side: side ?? null, session: stored.session, ce: stored.ce, pe: stored.pe, read: combinedPremiumReadServer(stored.ce, stored.pe, side === 'PE' ? 'PE' : 'CE'), stored: true };
+        return send(res, 200, body);
+      }
       const memoKey = `${underlying}|ATM|${side}`;
       const memo = chainResponseMemo.get('pm:' + memoKey);
       if (memo && Date.now() - memo.at < 30_000) return send(res, 200, memo.body);
