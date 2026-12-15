@@ -857,6 +857,7 @@ async function build() {
           log,
           broadcastChatIds,
           subscriberEntries: subscriberState.subscribers,
+          vix: typeof provider.vixQuote === 'function' ? await provider.vixQuote() : null,
         });
         if (fired.length) log(`alerts fired: ${fired.length}`);
       } catch (error) {

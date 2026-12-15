@@ -244,7 +244,7 @@ export function marketMovers(market) {
  * underlyings by day change, each with the chain OI it added. Frequency is
  * governed by the shared escalating per-rule cooldown.
  */
-function topMoversMessage(rule, market, now) {
+function topMoversMessage(rule, market, now, vix = null) {
   const movers = marketMovers(market);
   const top = Math.max(1, rule.top ?? 10);
   const byUp = [...movers].sort((a, b) => b.changePct - a.changePct).slice(0, top);
@@ -252,14 +252,18 @@ function topMoversMessage(rule, market, now) {
   const oiText = value => `${value >= 0 ? '+' : ''}${(value / 1_000_000).toFixed(2)}M`;
   const line = (list, face) => list.map((m, index) => `${index + 1}. ${m.symbol} ${m.changePct >= 0 ? '+' : ''}${m.changePct.toFixed(2)}% OI${oiText(m.oiAdded)}`).join(` ${face} `);
   if (!byUp.length && !byDown.length) return null;
-  return `📊 TOP MOVERS (day · ${clock(now)} IST)\n🟢 ${line(byUp, '▲')}\n🔴 ${line(byDown, '▼')}`;
+  // Owner 2026-12-15: India VIX on every market-wide digest.
+  const vixLine = vix?.value != null
+    ? `\n🌪 INDIA VIX ${vix.value.toFixed(2)}${vix.changePct != null ? ` (${vix.changePct >= 0 ? '+' : ''}${vix.changePct.toFixed(2)}%${vix.changePct > 1 ? ' — fear up' : vix.changePct < -1 ? ' — decay day' : ''})` : ''}`
+    : '';
+  return `📊 TOP MOVERS (day · ${clock(now)} IST)\n🟢 ${line(byUp, '▲')}\n🔴 ${line(byDown, '▼')}${vixLine}`;
 }
 
 /**
  * Evaluate one rules array against one market file. `state` maps each rule id
  * to its session day, last fire time, daily count, and cooldown step.
  */
-export function evaluateAlerts(market, rules, state, now = Date.now(), { dailyCap = DAILY_FIRE_CAP, wallBaselines } = {}) {
+export function evaluateAlerts(market, rules, state, now = Date.now(), { dailyCap = DAILY_FIRE_CAP, wallBaselines, vix } = {}) {
   if (!inFireWindow(now)) return [];
   const fireCap = Number.isSafeInteger(dailyCap) && dailyCap >= 0 ? dailyCap : DAILY_FIRE_CAP;
   const messages = [];
@@ -287,7 +291,7 @@ export function evaluateAlerts(market, rules, state, now = Date.now(), { dailyCa
     else if (rule.type === 'buildup') text = buildupMessage(rule, series, now);
     else if (rule.type === 'oi-spike') text = oiSpikeMessage(rule, series, now);
     else if (rule.type === 'wall-shift') text = wallShiftMessage(rule, series, wallBaselines?.get(rule.symbol), now);
-    else if (rule.type === 'top-movers') text = topMoversMessage(rule, market, now);
+    else if (rule.type === 'top-movers') text = topMoversMessage(rule, market, now, vix);
     if (!text) continue;
     const firesToday = current.firesToday + 1;
     state.set(rule.id, {
@@ -721,6 +725,7 @@ export async function runAlerts(market, {
   broadcastChatIds = [],
   subscriberEntries = [],
   digestState,
+  vix = null,
 }) {
   const rules = loadAlertRules(rulesPath);
   const subscribers = recipientsFor(broadcastChatIds);
@@ -744,7 +749,7 @@ export async function runAlerts(market, {
     wallBaselines = digestState.wallBaselines;
   }
   const previous = new Map(state);
-  const messages = evaluateAlerts(market, rulesForEvaluation, state, now, { wallBaselines });
+  const messages = evaluateAlerts(market, rulesForEvaluation, state, now, { wallBaselines, vix });
   const firedRules = rulesThatFired(rulesForEvaluation, previous, state);
   const events = messages.map((text, index) => ({ text, rule: firedRules[index] ?? { type: 'unknown' } }));
 
