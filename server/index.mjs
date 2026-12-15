@@ -67,6 +67,7 @@ import { readPremium, storePremium } from './premiumStore.mjs';
 // slow sweep builds complete CE/PE curves for every instrument, and popups
 // serve disk-first instantly instead of queueing behind Dhan pacing.
 let premiumCursor = 0;
+let warmInFlight = 0;
 async function warmOnePremium() {
   if (!isMarketSessionTime(Date.now())) return;
   if (typeof provider.chartsIntraday !== 'function') return;
@@ -97,7 +98,14 @@ async function warmOnePremium() {
     } catch { /* pacing/lockout — next pass retries the next symbol */ }
   }
 }
-const premiumWarmTimer = setInterval(() => { warmOnePremium().catch(() => {}); }, 25_000);
+const premiumWarmTimer = setInterval(() => {
+  // Paid-plan pacing: two passes in flight keep the charts gate fed (the gate
+  // itself still serialises and adapts to Dhan's responses), so the warm
+  // sweep finishes the universe in roughly an hour instead of three.
+  if (warmInFlight >= 2) return;
+  warmInFlight++;
+  warmOnePremium().catch(() => {}).finally(() => { warmInFlight = Math.max(0, warmInFlight - 1); });
+}, 10_000);
 premiumWarmTimer.unref?.();
 import path from 'node:path';
 import { spawn } from 'node:child_process';
