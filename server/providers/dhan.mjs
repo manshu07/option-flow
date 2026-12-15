@@ -1810,10 +1810,10 @@ export function createDhanProvider(universe) {
       const data = await post('/charts/intraday', { instrument: 'OPTSTK', interval: 1, oi: true, ...body });
       const payload = 'status' in (data ?? {}) ? data.data : data;
       const candles = [];
-      const close = payload?.close ?? []; const tms = payload?.timestamp ?? payload?.timestamps ?? [];
+      const closes = payload?.close ?? []; const tms = payload?.timestamp ?? payload?.timestamps ?? [];
       const vol = payload?.volume ?? [];
-      for (let i = 0; i < close.length; i++) {
-        const at = Number(tms[i]); const close = Number(close[i]);
+      for (let i = 0; i < closes.length; i++) {
+        const at = Number(tms[i]); const close = Number(closes[i]);
         if (Number.isFinite(at) && Number.isFinite(close) && close > 0) candles.push({ at, close, volume: Number(vol[i]) || 0 });
       }
       return candles;
