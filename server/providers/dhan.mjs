@@ -1829,10 +1829,13 @@ let vixAt = 0;
       const quotes = await ensureQuotes();
       const q = quotes?.IDX_I?.['21'];
       if (!q) return vix;
+      // Dhan quote OHLC carries PREV-session OHLC — `close` is the previous close.
+      const prev = Number(q.ohlc?.prev_close ?? q.ohlc?.close ?? q.prev_close);
+      const value = Number(q.last_price);
       vix = {
-        value: Number(q.last_price),
-        prevClose: Number(q.ohlc?.prev_close ?? q.prev_close),
-        changePct: q.ohlc?.prev_close ? Math.round(((Number(q.last_price) - Number(q.ohlc.prev_close)) / Number(q.ohlc.prev_close)) * 10000) / 100 : null,
+        value,
+        prevClose: Number.isFinite(prev) && prev > 0 ? prev : null,
+        changePct: Number.isFinite(prev) && prev > 0 ? Math.round(((value - prev) / prev) * 10000) / 100 : null,
         at: Date.now(),
       };
       vixAt = Date.now();
