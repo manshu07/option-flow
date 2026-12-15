@@ -387,13 +387,15 @@ export function createDhanProvider(universe) {
   }
   // QUOTA LOCKOUT (2026-12-11, owner "100% bulletproof"): when Dhan's daily
   // charts quota is exhausted, every charts attempt re-arms a whole-API rest
-  // and starves /optionchain + /quote. After 5 in-session charts 429s, stop
-  // attempting charts until the session ends — the rest of the API breathes.
+  // and starves /optionchain + /quote. REWORKED 2026-12-15 (owner: "quota
+  // kabhi lock hona hi nahi chahiye"): a short ROLLING pause instead of an
+  // all-day lock — the streak decays on clean charts calls, so a busy morning
+  // burst can no longer kill charts (and the stock combined-premium popups)
+  // until 15:29. The retry-storm fix (per-key backoff) keeps 429s rare.
   const chartsQuotaLockout = () => {
     if (isMarketSessionTime(Date.now()) && charts429Streak >= 5) {
-      const [h, m] = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(11, 16).split(':');
-      const end = new Date(Date.now() + 5.5 * 3600_000); end.setUTCHours(9, 59, 0, 0); end.setUTCMinutes(end.getUTCMinutes() + 360); // 15:29 IST
-      chartsCooldownUntil = Math.max(chartsCooldownUntil, end.getTime());
+      charts429Streak = Math.floor(charts429Streak / 2);
+      chartsCooldownUntil = Math.max(chartsCooldownUntil, Date.now() + 10 * 60_000);
       return true;
     }
     return false;
@@ -624,6 +626,9 @@ export function createDhanProvider(universe) {
     }
     if (!res.ok) throw new Error(`Dhan ${res.status} ${path}: ${(await res.text()).slice(0, 200)}`);
     rest429Streak = 0;
+    // A clean charts call is evidence the quota has recovered — decay the
+    // streak so a morning burst never locks charts for the whole day.
+    if (path.startsWith('/charts/')) charts429Streak = Math.max(0, charts429Streak - 1);
     const body = await res.json();
     // Chart endpoints answer with the payload itself; the rest wrap it in { status, data }.
     if (!('status' in body)) return body;
