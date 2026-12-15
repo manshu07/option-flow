@@ -356,6 +356,7 @@ export function createDhanProvider(universe) {
   const futTicks = new Map();
   /** session:contractId → Promise<{ prevClose, prevOi, candles }>. */
   const futRest = new Map();
+  const futRetryAt = new Map();
   const journaledTicks = new Map();
   let tickJournalFlush = null;
   let invalidTickTimestampLogged = false;
@@ -1902,8 +1903,16 @@ export function createDhanProvider(universe) {
         }
         let backfillOk = true;
         if (backfill) backfillOk = await backfill.then(v => !!v, () => false);
-        const cooling = Date.now() < chartsCooldownUntil;
-        if (backfill && !backfillOk && !cooling) {
+        // Retry a failed backfill only after BOTH cooldowns clear AND a per-key
+        // backoff (owner 2026-12-15: quota lockout must never self-sustain).
+        // Retrying ~235 symbols' daily+minute candles every build pass while a
+        // whole-API rest is still active re-armed the 429 storm forever.
+        const cooling = Date.now() < chartsCooldownUntil || Date.now() < rest429Until;
+        const retryKey = `retry:${restKey}`;
+        if (!futRetryAt.has(retryKey)) futRetryAt.set(retryKey, 0);
+        const retryDue = Date.now() - (futRetryAt.get(retryKey) ?? 0) > 15 * 60_000;
+        if (backfill && !backfillOk && !cooling && retryDue) {
+          futRetryAt.set(retryKey, Date.now());
           futRest.delete(restKey);
           backfill = restFuturesMonth(id, held, expiry, expiryCode, instrument, session, month === 0).catch(() => null);
           futRest.set(restKey, backfill);
