@@ -366,6 +366,7 @@ export function createDhanProvider(universe) {
    *  the limiter saturated so some contracts never backfill at all. */
   let chartsCooldownUntil = 0;
   let charts429Streak = 0;
+  let chartGapMs = 3000;
   // DAILY CHARTS BUDGET (owner: unorthodox ways to never trip the block): the
   // charts class gets a fixed daily allowance (IST midnight reset). Proactive —
   // once spent, charts calls are refused locally until reset, so the quota
@@ -403,6 +404,10 @@ export function createDhanProvider(universe) {
   const bumpCharts429 = (base = 20_000) => {
     charts429Streak += 1;
     chartsQuotaLockout();
+    // Charts-specific adaptive gap: Dhan's live-market charts limiter is far
+    // tighter than the rest of the API — widen until 429s stop, recover on
+    // clean calls (capped 60s, floor 3s).
+    chartGapMs = Math.min(chartGapMs * 2, 60_000);
     chartsCooldownUntil = Math.max(chartsCooldownUntil, Date.now() + base);
   };
   /** symbol → { expiry, at, chain } — the last good option chain, served after
@@ -584,7 +589,7 @@ export function createDhanProvider(universe) {
       // blank-board class). Callers already catch and skip.
       if (chartsBudgetExceeded()) throw new Error(`charts daily budget spent (${CHARTS_BUDGET}) — refused locally, resets next IST midnight`);
       if (Date.now() < chartsCooldownUntil) throw new Error('charts quota lockout active — skipped in-session');
-      while (Date.now() < restLastAt + 3000) await sleep(500);
+      while (Date.now() < restLastAt + chartGapMs) await sleep(500);
     }
     await restGate();
     // A live 429 backoff rests every queued caller too, so the herd re-fires
@@ -627,8 +632,12 @@ export function createDhanProvider(universe) {
     if (!res.ok) throw new Error(`Dhan ${res.status} ${path}: ${(await res.text()).slice(0, 200)}`);
     rest429Streak = 0;
     // A clean charts call is evidence the quota has recovered — decay the
-    // streak so a morning burst never locks charts for the whole day.
-    if (path.startsWith('/charts/')) charts429Streak = Math.max(0, charts429Streak - 1);
+    // streak and re-tighten the charts gap so a morning burst never locks
+    // charts for the whole day.
+    if (path.startsWith('/charts/')) {
+      charts429Streak = Math.max(0, charts429Streak - 1);
+      chartGapMs = Math.max(3000, Math.round(chartGapMs / 2));
+    }
     const body = await res.json();
     // Chart endpoints answer with the payload itself; the rest wrap it in { status, data }.
     if (!('status' in body)) return body;
