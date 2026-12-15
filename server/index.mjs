@@ -81,9 +81,24 @@ async function warmOnePremium() {
       const masterCsv = path.join(ROOT, 'data', '.dhan-master.csv');
       const spotItem = state.latest?.series?.find(item => item.s === symbol);
       const spot = Number(spotItem?.sp);
+      const expiry = spotItem?.e;
       const strikes = optionStrikesFor(masterCsv, symbol);
       if (!Number.isFinite(spot) || !strikes?.length) continue;
       const atmStrike = strikes.reduce((best, s) => (Math.abs(s - spot) < Math.abs(best - spot) ? s : best), strikes[0]);
+      // PRIMARY: WS-only sample — the ATM legs tick inside the ±5 stock
+      // window, zero REST quota. Each minute's sample merges into the session
+      // path, so the curve builds continuously with no charts calls at all.
+      const chain = expiry ? provider.liveChainFor?.(symbol, expiry) : null;
+      if (chain?.strikes?.length) {
+        const row = chain.strikes.find(s => s.strike === atmStrike);
+        const ce = Number(row?.call?.ltp); const pe = Number(row?.put?.ltp);
+        if (Number.isFinite(ce) && ce > 0 && Number.isFinite(pe) && pe > 0) {
+          const at = Date.now();
+          storePremium(SCAN_DIR, session, { symbol, strike: atmStrike, session, updatedAt: at, ce: [{ at, close: ce }], pe: [{ at, close: pe }], read: null });
+          return;
+        }
+      }
+      // FALLBACK: Dhan charts direct (paced — same as before).
       const legs = {};
       for (const leg of ['CE', 'PE']) {
         const row = optionRowFor(masterCsv, symbol, atmStrike, leg, session);
@@ -99,14 +114,38 @@ async function warmOnePremium() {
   }
 }
 const premiumWarmTimer = setInterval(() => {
-  // Paid-plan pacing: two passes in flight keep the charts gate fed (the gate
-  // itself still serialises and adapts to Dhan's responses), so the warm
-  // sweep finishes the universe in roughly an hour instead of three.
+  // WS-first sample: every symbol's ATM pair in one cheap in-memory pass
+  // (no REST at all); charts fallback covers only the few symbols whose WS
+  // legs are missing.
+  sampleAllPremiumsWs();
   if (warmInFlight >= 2) return;
   warmInFlight++;
   warmOnePremium().catch(() => {}).finally(() => { warmInFlight = Math.max(0, warmInFlight - 1); });
-}, 10_000);
+}, 30_000);
 premiumWarmTimer.unref?.();
+
+function sampleAllPremiumsWs() {
+  if (!isMarketSessionTime(Date.now())) return;
+  if (typeof provider.liveChainFor !== 'function') return;
+  const session = getLatestTradingSessionDate(new Date(Date.now()));
+  const masterCsv = path.join(ROOT, 'data', '.dhan-master.csv');
+  for (const item of state.latest?.series ?? []) {
+    try {
+      const symbol = item.s;
+      const spot = Number(item.sp);
+      const expiry = item.e;
+      const strikes = optionStrikesFor(masterCsv, symbol);
+      if (!Number.isFinite(spot) || !strikes?.length) continue;
+      const atmStrike = strikes.reduce((best, s) => (Math.abs(s - spot) < Math.abs(best - spot) ? s : best), strikes[0]);
+      const chain = provider.liveChainFor(symbol, expiry);
+      const row = chain?.strikes?.find(s => s.strike === atmStrike);
+      const ce = Number(row?.call?.ltp); const pe = Number(row?.put?.ltp);
+      if (!Number.isFinite(ce) || ce <= 0 || !Number.isFinite(pe) || pe <= 0) continue;
+      const at = Date.now();
+      storePremium(SCAN_DIR, session, { symbol, strike: atmStrike, session, updatedAt: at, ce: [{ at, close: ce }], pe: [{ at, close: pe }], read: null });
+    } catch { /* keep sampling the rest */ }
+  }
+}
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';

@@ -1816,6 +1816,19 @@ export function createDhanProvider(universe) {
       return { restCalls: usage.restCalls, rest429: usage.rest429, packets: usage.packets, packetMb: Math.round(usage.packetBytes / 1_048_576), heapMb: usage.lastHeapMb, peakHeapMb: usage.peakHeapMb, since: usage.startedAt };
     },
 
+    /** WS-only live chain (owner 2026-12-15 quota-free premium paths): the
+     * ATM legs sit inside the ±5 stock window, so their LTPs tick without any
+     * REST call. Null when the feed hasn't armed that expiry yet. */
+    liveChainFor(symbol, expiry) {
+      try {
+        const held = entry(symbol);
+        if (!feedHealthy()) return null;
+        return liveChain(held, expiry);
+      } catch {
+        return null;
+      }
+    },
+
     /**
      * Option-instrument intraday premium candles (owner: CE/PE combined chart
      * from Dhan direct). Goes through post() — global REST gate, adaptive
