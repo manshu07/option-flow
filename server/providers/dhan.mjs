@@ -1813,7 +1813,9 @@ export function createDhanProvider(universe) {
       const closes = payload?.close ?? []; const tms = payload?.timestamp ?? payload?.timestamps ?? [];
       const vol = payload?.volume ?? [];
       for (let i = 0; i < closes.length; i++) {
-        const at = Number(tms[i]); const close = Number(closes[i]);
+        const rawAt = Number(tms[i]);
+        const at = rawAt > 1e12 ? rawAt : rawAt * 1000;
+        const close = Number(closes[i]);
         if (Number.isFinite(at) && Number.isFinite(close) && close > 0) candles.push({ at, close, volume: Number(vol[i]) || 0 });
       }
       return candles;
