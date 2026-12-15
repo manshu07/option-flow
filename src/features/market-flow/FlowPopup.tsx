@@ -7,7 +7,7 @@ import { candlesFromCloses } from './diagramModel';
 import { MINUTE } from './flowChartModel';
 import { useFlowFocus, type FocusState } from './flowFocus';
 import { buildUpText, ChangeText, DotMeter, signedText, Spark, toneOf, windowCandles } from './FlowParts';
-import { captureGapLabel, captureGaps, clockOf, combinedPremiumRead, compactUnits, levelText, type FlowLevel, type FlowSide, type FlowStock, type MarketFlow } from './marketFlowModel';
+import { type CombinedPremiumRead, captureGapLabel, captureGaps, clockOf, combinedPremiumRead, compactUnits, levelText, type FlowLevel, type FlowSide, type FlowStock, type MarketFlow } from './marketFlowModel';
 import { useBox } from './useBox';
 import { useRememberedChoice } from '@/lib/remembered';
 
@@ -325,41 +325,60 @@ function VwapChips({ vwap }: { vwap: VwapRead }) {
   );
 }
 
+function underlyingOf(stock: FlowStock) { return stock.symbol; }
+
 function CombinedPremiumBlock({ stock }: { stock: FlowStock }) {
   // Pulse: the adapter embeds the mirror path directly.
   if (stock.mirrorCandles && stock.combinedRead) return <CombinedPremiumEmbedded stock={stock} />;
   // Option Board cards: id is `<UNDERLYING><STRIKE><CE|PE>`; Order Flow tiles: the underlying itself, ATM pair.
   const m = /^(.+?)(\d+)(CE|PE)$/.exec(stock.symbol);
   const underlying = m ? m[1] : stock.symbol;
-  const side: FlowSide = m ? (m[3] === 'PE' ? 'bearish' : 'bullish') : (stock.side ?? (stock.changePct != null && stock.changePct < 0 ? 'bearish' : 'bullish'));
   const wantStrike = m ? Number(m[2]) : null;
   const [data, setData] = useState<Awaited<ReturnType<typeof fetchChainPaths>> | null>(null);
   const [vwap, setVwap] = useState<VwapRead | null>(null);
+  const [paths, setPaths] = useState<{ ce: Array<{ at: number; close: number }>; pe: Array<{ at: number; close: number }>; read: CombinedPremiumRead | null } | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let alive = true;
-    setFailed(false); setData(null); setVwap(null);
+    setFailed(false); setData(null); setVwap(null); setPaths(null);
     fetchChainPaths(underlying).then(d => { if (alive) setData(d); }).catch(() => { if (alive) setFailed(true); });
     fetch(`/api/chains/${encodeURIComponent(underlying)}`).then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))))).then(d => { if (alive) setVwap(d.vwap ?? null); }).catch(() => {});
+    // Dhan-direct CE/PE premium paths for the traded strike (order flow + option board cards)
+    if (wantStrike != null) {
+      const u = underlying; const st = wantStrike; const sd = m?.[3] ?? 'CE';
+      fetch(`/api/option-premium/${encodeURIComponent(u)}/${st}/${sd}`).then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))))).then((d: { vwap?: VwapRead | null; ce?: Array<{ at: number; close: number }>; pe?: Array<{ at: number; close: number }>; read?: CombinedPremiumRead | null }) => {
+        if (!alive) return;
+        if (d.vwap) setVwap(d.vwap);
+        const ce = (d.ce ?? []).map(p => ({ at: p.at, close: p.close }));
+        const pe = (d.pe ?? []).map(p => ({ at: p.at, close: p.close }));
+        if (ce.length >= 2 && pe.length >= 2) setPaths({ ce, pe, read: d.read ?? null });
+      }).catch(() => {});
+    }
     return () => { alive = false; };
-  }, [underlying]);
+  }, [stock.symbol]);
   if (failed) return null;
   if (!data) return <section className="mf-popup__combined" aria-label="Combined premium chart"><p className="mf-cp__read"><small>Loading combined premium…</small></p></section>;
-  let ceStrike = wantStrike; let peStrike = wantStrike;
-  if (ceStrike == null && stock.spot) {
-    const above = data.strikes.filter(st => st >= stock.spot);
-    const below = data.strikes.filter(st => st <= stock.spot).reverse();
-    ceStrike = above[0] ?? below[0] ?? null;
-    peStrike = below[0] ?? above[0] ?? null;
-  }
-  if (ceStrike == null || peStrike == null) return null;
-  const cePath = strikeSeries(data, ceStrike);
-  const pePath = strikeSeries(data, peStrike);
-  const read = combinedPremiumRead(cePath, pePath, side);
-  if (!read && !vwap) return null;
+  // paths may come from the Dhan-direct option-premium endpoint (cards) —
+  // otherwise fall back to the captured chain series (ATM pair for tiles).
+  const chartPaths = paths ?? (() => {
+    let ceStrike = wantStrike; let peStrike = wantStrike;
+    if (ceStrike == null && stock.spot) {
+      const above = data.strikes.filter(st => st >= stock.spot);
+      const below = data.strikes.filter(st => st <= stock.spot).reverse();
+      ceStrike = above[0] ?? below[0] ?? null;
+      peStrike = below[0] ?? above[0] ?? null;
+    }
+    if (ceStrike == null || peStrike == null) return null;
+    const cePath = strikeSeries(data, ceStrike);
+    const pePath = strikeSeries(data, peStrike);
+    const sideF: FlowSide = stock.side ?? (stock.changePct != null && stock.changePct < 0 ? 'bearish' : 'bullish');
+    const read = combinedPremiumRead(cePath, pePath, sideF);
+    return cePath.length >= 2 && pePath.length >= 2 && read ? { ce: cePath, pe: pePath, read } : null;
+  })();
+  if (!chartPaths && !vwap) return null;
   return (<>
     {vwap && <VwapChips vwap={vwap} />}
-    {read && <CombinedPremiumChart cePath={cePath} pePath={pePath} read={read} />}
+    {chartPaths?.read && <CombinedPremiumChart cePath={chartPaths.ce} pePath={chartPaths.pe} read={chartPaths.read} />}
   </>);
 }
 
