@@ -353,6 +353,17 @@ function CombinedPremiumBlock({ stock }: { stock: FlowStock }) {
         const pe = (d.pe ?? []).map(p => ({ at: p.at, close: p.close }));
         if (ce.length >= 2 && pe.length >= 2) setPaths({ ce, pe, read: d.read ?? null });
       }).catch(() => {});
+    } else {
+      // Tiles: no traded strike — resolve the ATM pair server-side so the
+      // combined premium chart works on every tile even without a captured
+      // chain file.
+      const sd = stock.side === 'bearish' ? 'PE' : 'CE';
+      fetch(`/api/option-premium/${encodeURIComponent(underlying)}/ATM/${sd}`).then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))))).then((d: { ce?: Array<{ at: number; close: number }>; pe?: Array<{ at: number; close: number }>; read?: CombinedPremiumRead | null }) => {
+        if (!alive) return;
+        const ce = (d.ce ?? []).map(pp => ({ at: pp.at, close: pp.close }));
+        const pe = (d.pe ?? []).map(pp => ({ at: pp.at, close: pp.close }));
+        if (ce.length >= 2 && pe.length >= 2) setPaths({ ce, pe, read: d.read ?? null });
+      }).catch(() => {});
     }
     return () => { alive = false; };
   }, [stock.symbol]);
@@ -380,7 +391,7 @@ function CombinedPremiumBlock({ stock }: { stock: FlowStock }) {
   if (!chartPaths && !vwap) return null;
   return (<>
     {vwap && <VwapChips vwap={vwap} />}
-    {chartPaths?.read && <CombinedPremiumChart cePath={chartPaths.ce} pePath={chartPaths.pe} read={chartPaths.read} windowNote="full session" />}
+    {chartPaths?.read && <CombinedPremiumChart cePath={chartPaths.ce} pePath={chartPaths.pe} read={chartPaths.read} windowNote="full session" side={m ? m[3] : (stock.side === 'bearish' ? 'PE' : stock.side === 'bullish' ? 'CE' : undefined)} />}
   </>);
 }
 
@@ -391,10 +402,10 @@ function CombinedPremiumEmbedded({ stock }: { stock: FlowStock }) {
   if (!read || own.length < 2 || mir.length < 2) return null;
   // Owner reference (Dhan app): the chart draws the FULL session path; the
   // verdict chip stays the 30-min entry read.
-  return <CombinedPremiumChart cePath={[...own]} pePath={[...mir]} read={read} windowNote="full session" />;
+  return <CombinedPremiumChart cePath={[...own]} pePath={[...mir]} read={read} windowNote="full session" side={stock.side === 'bearish' ? 'PE' : stock.side === 'bullish' ? 'CE' : undefined} />;
 }
 
-function CombinedPremiumChart({ cePath, pePath, read, windowNote }: { cePath: Array<{ at: number; close: number }>; pePath: Array<{ at: number; close: number }>; read: NonNullable<ReturnType<typeof combinedPremiumRead>>; windowNote?: string }) {
+function CombinedPremiumChart({ cePath, pePath, read, windowNote, side }: { cePath: Array<{ at: number; close: number }>; pePath: Array<{ at: number; close: number }>; read: NonNullable<ReturnType<typeof combinedPremiumRead>>; windowNote?: string; side?: string }) {
   if (cePath.length < 2 || pePath.length < 2) return null;
   const w = 640; const h = 240; const pad = { top: 22, right: 14, bottom: 10, left: 46 };
   const t0 = Math.min(cePath[0].at, pePath[0].at); const t1 = Math.max(cePath[cePath.length - 1].at, pePath[pePath.length - 1].at);
@@ -409,9 +420,6 @@ function CombinedPremiumChart({ cePath, pePath, read, windowNote }: { cePath: Ar
   const y = (v: number) => pad.top + (1 - (v - lo) / range) * (h - pad.top - pad.bottom);
   const line = (series: { at: number; close: number }[], neg: boolean) => series.map((c, i) => `${i ? 'L' : 'M'}${x(c.at).toFixed(1)},${y(neg ? -c.close : c.close).toFixed(1)}`).join(' ');
   const cls = read.read === 'supported' ? 'is-supported' : 'is-wait';
-  const label = read.read === 'supported'
-    ? `Trend support ✓ — 30-min CE/PE divergence ₹${Math.abs(read.divergence)} (${read.divergencePct}%)`
-    : `Sideways — 30-min CE/PE divergence only ${read.divergencePct}% (wait)`;
   const time = (t: number) => new Date(t + 5.5 * 3600_000).toISOString().slice(11, 16);
   return (
     <section className={`mf-popup__combined ${cls}`} aria-label="Combined premium chart">
@@ -426,7 +434,9 @@ function CombinedPremiumChart({ cePath, pePath, read, windowNote }: { cePath: Ar
         <text x={pad.left} y={h - 1} className="mf-cp__tlabel">{time(t0)}</text>
         <text x={w - pad.right} y={h - 1} textAnchor="end" className="mf-cp__tlabel">{time(t1)}</text>
       </svg>
-      <p className={`mf-cp__read ${cls}`}>{label}</p>
+      {read.read === 'supported'
+        ? <p className="mf-cp__action is-buy">BUY {side ?? 'this side'} ✓ <small>· trend support — {pct(hi)} path vs {pct(lo)} · 30-min divergence {read.divergencePct}%</small></p>
+        : <p className="mf-cp__action is-wait">WAIT <small>· sideways — no entry · 30-min divergence only {read.divergencePct}%</small></p>}
     </section>
   );
 }

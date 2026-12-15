@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 
 let index = null; // Map `${underlying}|${strike}|${side}` → sorted rows by expiryDate
+let strikesIndex = null; // Map underlying → sorted unique strike numbers
 
 function buildIndex(csvPath) {
   const text = fs.readFileSync(csvPath, 'utf8');
@@ -34,7 +35,22 @@ function buildIndex(csvPath) {
     map.get(key).push({ securityId: f[2], exchangeSegment: exch === 'BSE' ? 'BSE_FNO' : 'NSE_FNO', instrument, expiryDate, sm });
   }
   for (const rows of map.values()) rows.sort((a, b) => a.expiryDate.localeCompare(b.expiryDate));
+  index = map;
+  strikesIndex = new Map();
+  for (const key of map.keys()) {
+    const [underlying, strike] = key.split('|');
+    if (!strikesIndex.has(underlying)) strikesIndex.set(underlying, new Set());
+    strikesIndex.get(underlying).add(Number(strike));
+  }
+  for (const set of strikesIndex.values()) [...set].sort((a, b) => a - b);
   return map;
+}
+
+/** Sorted strikes listed for an underlying, or null when unknown. */
+export function optionStrikesFor(csvPath, underlying) {
+  if (!index) optionRowFor(csvPath, underlying, 0, 'CE', undefined);
+  const set = strikesIndex?.get(underlying);
+  return set ? [...set].sort((a, b) => a - b) : null;
 }
 
 /**
@@ -42,7 +58,7 @@ function buildIndex(csvPath) {
  * else the last available. Returns null when the master has no such option.
  */
 export function optionRowFor(csvPath, underlying, strike, side, expiry) {
-  if (!index) { try { index = buildIndex(csvPath); } catch (e) { index = new Map(); console.warn('option master build failed:', String(e?.message || e).slice(0, 60)); } }
+  if (!index) { try { buildIndex(csvPath); } catch (e) { index = new Map(); console.warn('option master build failed:', String(e?.message || e).slice(0, 60)); } }
   const rows = index.get(`${underlying}|${strike}|${side}`);
   if (!rows?.length) return null;
   if (!expiry) return rows[0];

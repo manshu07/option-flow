@@ -288,6 +288,7 @@
 /* ── The detail ─────────────────────────────────────────────────────── */
 .mf-popup {
   position: absolute; left: 10px; right: 10px; z-index: 5; display: flex; flex-direction: column; gap: 8px; min-height: 0;
+  overflow-y: auto; overscroll-behavior: contain;
   padding: 11px 14px 10px; border: 1px solid var(--flow-hair); border-radius: 10px; background: var(--surface-raised);
   box-shadow: 0 10px 32px color-mix(in srgb, #0F0F0F 22%, transparent), 0 1px 3px color-mix(in srgb, #0F0F0F 12%, transparent);
   pointer-events: none; animation: mf-in 120ms ease-out both;
@@ -1341,7 +1342,11 @@
 .mf-cp__zero { stroke: var(--text-muted); stroke-opacity: .5; stroke-dasharray: 3 3; }
 .mf-cp__own { stroke: #1a9e55; }
 .mf-cp__mirror { stroke: #c23a3a; }
-.mf-cp__svg { width: 100%; height: auto; display: block; }
+.mf-cp__svg { width: 100%; height: auto; display: block; max-height: 250px; }
+.mf-cp__action { margin: 4px 0 0; font-size: 12px; font-weight: 700; letter-spacing: .02em; }
+.mf-cp__action.is-buy { color: #1a9e55; }
+.mf-cp__action.is-wait { color: #c98a1b; }
+.mf-cp__action small { font-weight: 400; color: var(--text-muted); letter-spacing: 0; }
 .mf-cp__pct { font-size: 11px; fill: var(--text-muted); }
 .mf-cp__pct--hi { fill: #1a9e55; }
 .mf-cp__pct--lo { fill: #c23a3a; }
