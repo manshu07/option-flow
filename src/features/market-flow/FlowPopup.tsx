@@ -406,7 +406,7 @@ function CombinedPremiumBlock({ stock }: { stock: FlowStock }) {
     const pePath = strikeSeries(data, peStrike);
     const sideF: FlowSide = stock.side ?? (stock.changePct != null && stock.changePct < 0 ? 'bearish' : 'bullish');
     const read = combinedPremiumRead(cePath, pePath, sideF);
-    return cePath.length >= 2 && pePath.length >= 2 && read ? { ce: cePath, pe: pePath, read } : null;
+    return cePath.length >= 2 && pePath.length >= 2 && read ? { ce: cePath, pe: pePath, read, refNote: undefined } : null;
   })() : null);
   if (!chartPaths && !vwap) return null;
   return (<>
