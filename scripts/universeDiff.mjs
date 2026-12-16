@@ -30,9 +30,16 @@ console.log(`universeDiff ${latest}: NSE official ${official.size} · ours ${min
 console.log(`ADD (${adds.length}): ${adds.join(', ') || '-'}`);
 console.log(`REMOVE-CANDIDATE (${removes.length}): ${removes.join(', ') || '-'}  (BSE names SENSEX/BANKEX/SENSEX50/FOCIT excluded by design)`);
 const realAdds = adds.filter(s => s !== 'Symbol');
-console.log(`ADD (${realAdds.length}) final: ${realAdds.join(', ') || '-'}`);
+// A symbol already present in our underlyings.json is not drift — our load can
+// be ahead of the CSV (NIFTYFPI entered ours 2026-12-10 from the circular).
+let ours = [];
+try {
+  ours = JSON.parse(fs.readFileSync(path.join(ROOT, 'public', 'underlyings.json'), 'utf8')).map(u => u.symbol ?? u);
+} catch { /* read fail → treat as empty, drift check proceeds */ }
+const pendingAdds = realAdds.filter(s => !ours.includes(s));
+console.log(`ADD (${pendingAdds.length}) final: ${pendingAdds.join(', ') || '-'}${realAdds.length !== pendingAdds.length ? `  (already in ours: ${realAdds.filter(s => ours.includes(s)).join(', ')})` : ''}`);
 if (removes.length) console.warn(`REVIEW removals manually against NSE circulars + Dhan master (list can lag): ${removes.join(', ')}`);
-if (realAdds.length) {
-  fs.appendFileSync(path.join(ROOT, 'scripts', 'universe-drift.log'), `${new Date().toISOString()} adds=[${adds}] removes=[${removes}]\n`);
+if (pendingAdds.length) {
+  fs.appendFileSync(path.join(ROOT, 'scripts', 'universe-drift.log'), `${new Date().toISOString()} adds=[${pendingAdds}] removes=[${removes}]\n`);
   process.exit(1);
 }
