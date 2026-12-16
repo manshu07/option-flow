@@ -582,16 +582,16 @@ let vixAt = 0;
     if (Date.now() < authFailUntil) throw new Error('Dhan credentials rejected earlier — cooling down before retrying.');
     // OPENING CHARTS FREEZE (owner 2026-12-16 "post-close me ready kar do"):
     // at 09:15 every charts-class consumer fires together and Dhan's opening
-    // limiter 429-storms into escalating whole-API rests (measured streak 5 →
+    // limiter 429-storms into escalating whole-API rests (measured 2026-12-16 streak 5 →
     // 300s), starving /optionchain, /quote and the market build. Charts calls
-    // arriving in the first 10 session minutes WAIT until 09:25 — the board
+    // arriving in the first 30 session minutes WAIT until 09:45 — the board
     // stays on hydration + WS, the REST crawl resumes paced after the flood.
     if (path.startsWith('/charts/')) {
       const ist = new Date(Date.now() + 5.5 * 3600_000);
       const mins = ist.getUTCHours() * 60 + ist.getUTCMinutes();
-      if (mins >= 555 && mins < 565) {
-        const waitMs = Math.min((565 - mins) * 60_000 - ist.getUTCSeconds() * 1000, 600_000);
-        console.warn(`dhan: opening charts freeze — charts call deferred ${Math.round(waitMs / 1000)}s (09:15-09:25 storm window)`);
+      if (mins >= 555 && mins < 585) {
+        const waitMs = Math.min((585 - mins) * 60_000 - ist.getUTCSeconds() * 1000, 600_000);
+        console.warn(`dhan: opening charts freeze — charts call deferred ${Math.round(waitMs / 1000)}s (09:15-09:45 storm window)`);
         await sleep(waitMs);
       }
     }
