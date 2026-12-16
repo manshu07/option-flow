@@ -100,5 +100,18 @@ if [ "${FAIL:-0}" = "1" ] || [ "$SRC_ARC" != "$DST_ARC" ]; then
 fi
 
 echo "[$(stamp)] DONE archives $DST_ARC files, $((DST_SZ/1024))MB, dest $DEST" >> "$LOG"
-tg "✅ Order-flow backup DONE ($(stamp)) — $DST_ARC archive files ($((DST_SZ/1024))MB) copied to external drive. Crash-proof ✓"
+
+# --- retention (owner 2026-12-16 "delete karo sab, automatic retention bhi laga do"):
+# after a verified DONE backup, delete raw day folders older than 7 sessions —
+# ONLY when that date's gz archive exists locally (irreplaceable chain minutes).
+KEPT=0; FREED_MB=0
+for d in $(ls "$DATA/dhan" 2>/dev/null | grep -E '^\d{4}-\d{2}-\d{2}$' | sort | head -n -7); do
+  if [ -f "$DATA/archives/dhan/$d.json.gz" ]; then
+    size_mb=$(( $(du -sk "$DATA/dhan/$d" | cut -f1) / 1024 ))
+    rm -rf "$DATA/dhan/$d" && KEPT=$((KEPT+1)) && FREED_MB=$((FREED_MB+size_mb))
+  fi
+done
+[ "$KEPT" -gt 0 ] && echo "[$(stamp)] RETENTION removed $KEPT old raw day dirs (gz-verified), freed ~${FREED_MB}MB" >> "$LOG"
+
+tg "✅ Order-flow backup DONE ($(stamp)) — $DST_ARC archive files ($((DST_SZ/1024))MB) copied to external drive${KEPT:+, retention removed $KEPT old raw dirs (~${FREED_MB}MB freed)}. Crash-proof ✓"
 exit 0
