@@ -113,7 +113,7 @@ async function warmOnePremium() {
     } catch { /* pacing/lockout — next pass retries the next symbol */ }
   }
 }
-const premiumWarmTimer = setInterval(() => {
+const runPremiumWarmTick = () => {
   // WS-first sample: every symbol's ATM pair in one cheap in-memory pass
   // (no REST at all); charts fallback covers only the few symbols whose WS
   // legs are missing.
@@ -121,8 +121,19 @@ const premiumWarmTimer = setInterval(() => {
   if (warmInFlight >= 2) return;
   warmInFlight++;
   warmOnePremium().catch(() => {}).finally(() => { warmInFlight = Math.max(0, warmInFlight - 1); });
-}, 30_000);
-premiumWarmTimer.unref?.();
+};
+// Owner 2026-12-16 "sab pehle ho jana chaiye": opening burst — 10s sampling
+// for the first 20 session minutes so every popup chart has a full path by
+// 09:16, then the steady 30s cadence.
+let premiumWarmTimer = null;
+const schedulePremiumWarm = () => {
+  const now = new Date(Date.now() + 5.5 * 3600_000);
+  const minutes = now.getUTCHours() * 60 + now.getUTCMinutes();
+  const inOpeningBurst = minutes >= 555 && minutes <= 575; // 09:15–09:35 IST
+  premiumWarmTimer = setTimeout(() => { runPremiumWarmTick(); schedulePremiumWarm(); }, inOpeningBurst ? 10_000 : 30_000);
+  premiumWarmTimer.unref?.();
+};
+schedulePremiumWarm();
 
 function sampleAllPremiumsWs() {
   if (!isMarketSessionTime(Date.now())) return;
