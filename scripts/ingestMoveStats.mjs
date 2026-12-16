@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { regimeOf, REGIMES, REGIME_LOOKBACK, REGIME_TREND_ER } from '../server/moveRegime.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const HISTORY_ROOT = process.env.HISTORY_CSV_ROOT || '/Users/himanshuvaghela/Downloads/NSE DERIVATIVES';
+const HISTORY_ROOT = process.env.HISTORY_CSV_ROOT || '/Volumes/Krishna/ORDERFLOW_BACKUP/HISTORY_CSV';
 const OUT_DIR = path.join(ROOT, 'server', 'data', 'move-stats');
 const RECENT_FROM = process.env.MOVE_STATS_RECENT ?? '2024.01.01';
 const ENTRY_TIMES = ['09:30', '10:00', '10:30', '11:00', '11:30', '12:00', '12:30', '13:00', '13:30', '14:00', '14:30', '15:00'];

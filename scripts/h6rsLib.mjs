@@ -2,7 +2,7 @@
 import { openSync, readSync, closeSync } from 'node:fs';
 import path from 'node:path';
 
-export const CSV_ROOT = process.env.HISTORY_CSV_ROOT || '/Users/himanshuvaghela/Downloads/NSE DERIVATIVES';
+export const CSV_ROOT = process.env.HISTORY_CSV_ROOT || '/Volumes/Krishna/ORDERFLOW_BACKUP/HISTORY_CSV';
 
 export function load1m(sym, root = CSV_ROOT) {
   const file = path.join(root, `${sym}-EQ`, `${sym}-EQ1.csv`);

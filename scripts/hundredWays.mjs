@@ -16,7 +16,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { h6rsCore } from './h6rsLib.mjs';
 
-const ROOT = process.env.HISTORY_CSV_ROOT || '/Users/himanshuvaghela/Downloads/NSE DERIVATIVES';
+const ROOT = process.env.HISTORY_CSV_ROOT || '/Volumes/Krishna/ORDERFLOW_BACKUP/HISTORY_CSV';
 const FUT_DIR = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'server', 'data', 'fut-daily');
 const args = process.argv.slice(2);
 const symbol = (args[0] ?? 'TITAN').toUpperCase();

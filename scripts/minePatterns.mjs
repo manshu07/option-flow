@@ -12,7 +12,7 @@ import { openSync, readSync, closeSync, writeFileSync, existsSync, mkdirSync } f
 import path from 'node:path';
 import { resample, minePatterns, rankPatterns } from '../server/patternMine.mjs';
 
-const HISTORY_ROOT = process.env.HISTORY_CSV_ROOT || '/Users/himanshuvaghela/Downloads/NSE DERIVATIVES';
+const HISTORY_ROOT = process.env.HISTORY_CSV_ROOT || '/Volumes/Krishna/ORDERFLOW_BACKUP/HISTORY_CSV';
 const OUT_DIR = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'server', 'data', 'patterns');
 const args = process.argv.slice(2);
 const symbol = (args[0] ?? 'TITAN').toUpperCase();

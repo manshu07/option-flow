@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { regimeOf } from '../server/moveRegime.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const HISTORY_ROOT = process.env.HISTORY_CSV_ROOT || '/Users/himanshuvaghela/Downloads/NSE DERIVATIVES';
+const HISTORY_ROOT = process.env.HISTORY_CSV_ROOT || '/Volumes/Krishna/ORDERFLOW_BACKUP/HISTORY_CSV';
 const OUT_DIR = path.join(ROOT, 'server', 'data', 'level-grid');
 const TARGETS = [0.3, 0.5, 0.8, 1.2, 2, 3];
 const STOPS = [0.5, 1, 1.5, 2, 3, 5, 8];
