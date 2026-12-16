@@ -34,7 +34,9 @@ const realAdds = adds.filter(s => s !== 'Symbol');
 // be ahead of the CSV (NIFTYFPI entered ours 2026-12-10 from the circular).
 let ours = [];
 try {
-  ours = JSON.parse(fs.readFileSync(path.join(ROOT, 'public', 'underlyings.json'), 'utf8')).map(u => u.symbol ?? u);
+  const uj = JSON.parse(fs.readFileSync(path.join(ROOT, 'public', 'underlyings.json'), 'utf8'));
+  const list = Array.isArray(uj) ? uj : (uj.underlyings ?? []);
+  ours = list.map(u => (typeof u === 'string' ? u : u.symbol));
 } catch { /* read fail → treat as empty, drift check proceeds */ }
 const pendingAdds = realAdds.filter(s => !ours.includes(s));
 console.log(`ADD (${pendingAdds.length}) final: ${pendingAdds.join(', ') || '-'}${realAdds.length !== pendingAdds.length ? `  (already in ours: ${realAdds.filter(s => ours.includes(s)).join(', ')})` : ''}`);
