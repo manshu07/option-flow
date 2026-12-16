@@ -1362,6 +1362,23 @@ async function futuresFor(symbol, session) {
       }
     } catch { /* no file yet → normal provider path */ }
   }
+  // Live-session disk-first for NSE/BSE (owner 2026-12-16 09:2x: Option Flow
+  // tiles blanked because every tile's futures fetch queued behind a whole-API
+  // 429 rest — the MCX-only disk-first didn't cover them). Capture rewrites
+  // the today-file every minute; when its latest candle is ≤90s old, the disk
+  // copy IS the live state. Older files fall through to the provider.
+  if (bySymbol.get(symbol)?.exch !== 'MCX') {
+    try {
+      const stored = readFutures(SCAN_DIR, session, symbol);
+      const candles = stored?.months?.[0]?.candles ?? [];
+      const lastAt = candles.length ? Number(candles[candles.length - 1].at) : 0;
+      if (candles.length >= 2 && lastAt > 0 && Date.now() - lastAt < 90_000) {
+        const result = { symbol: stored.symbol, session: stored.session, months: stored.months };
+        futuresCache.set(key, { at: Date.now(), value: Promise.resolve(result) });
+        return result;
+      }
+    } catch { /* fall through to the provider */ }
+  }
   futuresActive += 1;
   const value = (async () => {
     try {
