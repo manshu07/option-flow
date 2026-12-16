@@ -336,7 +336,7 @@ function CombinedPremiumBlock({ stock }: { stock: FlowStock }) {
   const wantStrike = m ? Number(m[2]) : null;
   const [data, setData] = useState<Awaited<ReturnType<typeof fetchChainPaths>> | null>(null);
   const [vwap, setVwap] = useState<VwapRead | null>(null);
-  const [paths, setPaths] = useState<{ ce: Array<{ at: number; close: number }>; pe: Array<{ at: number; close: number }>; read: CombinedPremiumRead | null } | null>(null);
+  const [paths, setPaths] = useState<{ ce: Array<{ at: number; close: number }>; pe: Array<{ at: number; close: number }>; read: CombinedPremiumRead | null; refNote?: string } | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let alive = true;
@@ -346,13 +346,33 @@ function CombinedPremiumBlock({ stock }: { stock: FlowStock }) {
     // Dhan-direct CE/PE premium paths for the traded strike (order flow + option board cards)
     if (wantStrike != null) {
       const u = underlying; const st = wantStrike; const sd = m?.[3] ?? 'CE';
-      fetch(`/api/option-premium/${encodeURIComponent(u)}/${st}/${sd}`).then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))))).then((d: { vwap?: VwapRead | null; ce?: Array<{ at: number; close: number }>; pe?: Array<{ at: number; close: number }>; read?: CombinedPremiumRead | null }) => {
+      // Exact-strike first, but never let the popup hang on a slow Dhan fetch:
+      // a 10s timeout falls back to the stored ATM reference curve instantly.
+      const ctrl = new AbortController();
+      const exactTimer = setTimeout(() => ctrl.abort(), 10_000);
+      const apply = (d: { ce?: Array<{ at: number; close: number }>; pe?: Array<{ at: number; close: number }>; read?: CombinedPremiumRead | null }, refNote?: string) => {
         if (!alive) return;
-        if (d.vwap) setVwap(d.vwap);
         const ce = (d.ce ?? []).map(p => ({ at: p.at, close: p.close }));
         const pe = (d.pe ?? []).map(p => ({ at: p.at, close: p.close }));
-        if (ce.length >= 2 && pe.length >= 2) setPaths({ ce, pe, read: d.read ?? null });
-      }).catch(() => {});
+        if (ce.length >= 2 && pe.length >= 2) setPaths({ ce, pe, read: d.read ?? null, refNote });
+      };
+      fetch(`/api/option-premium/${encodeURIComponent(u)}/${st}/${sd}`, { signal: ctrl.signal })
+        .then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+        .then((d: { vwap?: VwapRead | null; ce?: Array<{ at: number; close: number }>; pe?: Array<{ at: number; close: number }>; read?: CombinedPremiumRead | null }) => {
+          clearTimeout(exactTimer);
+          if (!alive) return;
+          if (d.vwap) setVwap(d.vwap);
+          apply(d);
+        })
+        .catch(() => {
+          clearTimeout(exactTimer);
+          if (!alive) return;
+          // ATM fallback — instant from the WS-sampled store, honestly labelled.
+          fetch(`/api/option-premium/${encodeURIComponent(u)}/ATM/${sd}`)
+            .then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+            .then((d: { ce?: Array<{ at: number; close: number }>; pe?: Array<{ at: number; close: number }>; read?: CombinedPremiumRead | null }) => apply(d, `ATM ${sd} reference — card strike pending`))
+            .catch(() => {});
+        });
     } else {
       // Tiles: no traded strike — resolve the ATM pair server-side so the
       // combined premium chart works on every tile even without a captured
@@ -391,7 +411,7 @@ function CombinedPremiumBlock({ stock }: { stock: FlowStock }) {
   if (!chartPaths && !vwap) return null;
   return (<>
     {vwap && <VwapChips vwap={vwap} />}
-    {chartPaths?.read && <CombinedPremiumChart cePath={chartPaths.ce} pePath={chartPaths.pe} read={chartPaths.read} windowNote="full session" side={m ? m[3] : (stock.side === 'bearish' ? 'PE' : stock.side === 'bullish' ? 'CE' : undefined)} />}
+    {chartPaths?.read && <CombinedPremiumChart cePath={chartPaths.ce} pePath={chartPaths.pe} read={chartPaths.read} windowNote={chartPaths.refNote ?? 'full session'} side={m ? m[3] : (stock.side === 'bearish' ? 'PE' : stock.side === 'bullish' ? 'CE' : undefined)} />}
   </>);
 }
 
