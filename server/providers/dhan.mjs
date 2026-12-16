@@ -580,6 +580,21 @@ let vixAt = 0;
 
   async function post(path, payload, { retry = true, timeoutMs = 20_000 } = {}) {
     if (Date.now() < authFailUntil) throw new Error('Dhan credentials rejected earlier — cooling down before retrying.');
+    // OPENING CHARTS FREEZE (owner 2026-12-16 "post-close me ready kar do"):
+    // at 09:15 every charts-class consumer fires together and Dhan's opening
+    // limiter 429-storms into escalating whole-API rests (measured streak 5 →
+    // 300s), starving /optionchain, /quote and the market build. Charts calls
+    // arriving in the first 10 session minutes WAIT until 09:25 — the board
+    // stays on hydration + WS, the REST crawl resumes paced after the flood.
+    if (path.startsWith('/charts/')) {
+      const ist = new Date(Date.now() + 5.5 * 3600_000);
+      const mins = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+      if (mins >= 555 && mins < 565) {
+        const waitMs = Math.min((565 - mins) * 60_000 - ist.getUTCSeconds() * 1000, 600_000);
+        console.warn(`dhan: opening charts freeze — charts call deferred ${Math.round(waitMs / 1000)}s (09:15-09:25 storm window)`);
+        await sleep(waitMs);
+      }
+    }
     // Charts endpoints are background data (chart views, backfills) — during
     // the session they yield to optionchain/quote/chain traffic with a wide
     // 3s gap, so the live board never starves behind chart requests.
