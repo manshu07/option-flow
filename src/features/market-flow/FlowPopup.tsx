@@ -350,18 +350,24 @@ function CombinedPremiumBlock({ stock }: { stock: FlowStock }) {
       // a 10s timeout falls back to the stored ATM reference curve instantly.
       const ctrl = new AbortController();
       const exactTimer = setTimeout(() => ctrl.abort(), 10_000);
-      const apply = (d: { ce?: Array<{ at: number; close: number }>; pe?: Array<{ at: number; close: number }>; read?: CombinedPremiumRead | null }, refNote?: string) => {
+      const apply = (d: { vwap?: VwapRead | null; ce?: Array<{ at: number; close: number }>; pe?: Array<{ at: number; close: number }>; read?: CombinedPremiumRead | null }, refNote?: string) => {
         if (!alive) return;
+        if (d.vwap) setVwap(d.vwap);
         const ce = (d.ce ?? []).map(p => ({ at: p.at, close: p.close }));
         const pe = (d.pe ?? []).map(p => ({ at: p.at, close: p.close }));
-        if (ce.length >= 2 && pe.length >= 2) setPaths({ ce, pe, read: d.read ?? null, refNote });
+        if (ce.length >= 2 && pe.length >= 2) {
+          // Server read can be null when the 30-min window filter finds too few
+          // points (sparse curves) — compute client-side over the stored path
+          // instead of hiding the chart.
+          const sideF: FlowSide = stock.side ?? (stock.changePct != null && stock.changePct < 0 ? 'bearish' : 'bullish');
+          const read = d.read ?? combinedPremiumRead(ce, pe, sideF) ?? { read: 'wait' as const, divergence: 0, divergencePct: 0 };
+          setPaths({ ce, pe, read, refNote });
+        }
       };
       fetch(`/api/option-premium/${encodeURIComponent(u)}/${st}/${sd}`, { signal: ctrl.signal })
         .then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
         .then((d: { vwap?: VwapRead | null; ce?: Array<{ at: number; close: number }>; pe?: Array<{ at: number; close: number }>; read?: CombinedPremiumRead | null }) => {
           clearTimeout(exactTimer);
-          if (!alive) return;
-          if (d.vwap) setVwap(d.vwap);
           apply(d);
         })
         .catch(() => {
@@ -370,7 +376,7 @@ function CombinedPremiumBlock({ stock }: { stock: FlowStock }) {
           // ATM fallback — instant from the WS-sampled store, honestly labelled.
           fetch(`/api/option-premium/${encodeURIComponent(u)}/ATM/${sd}`)
             .then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-            .then((d: { ce?: Array<{ at: number; close: number }>; pe?: Array<{ at: number; close: number }>; read?: CombinedPremiumRead | null }) => apply(d, `ATM ${sd} reference — card strike pending`))
+            .then((d: { vwap?: VwapRead | null; ce?: Array<{ at: number; close: number }>; pe?: Array<{ at: number; close: number }>; read?: CombinedPremiumRead | null }) => apply(d, `ATM ${sd} reference — card strike pending`))
             .catch(() => {});
         });
     } else {
@@ -378,11 +384,16 @@ function CombinedPremiumBlock({ stock }: { stock: FlowStock }) {
       // combined premium chart works on every tile even without a captured
       // chain file.
       const sd = stock.side === 'bearish' ? 'PE' : 'CE';
-      fetch(`/api/option-premium/${encodeURIComponent(underlying)}/ATM/${sd}`).then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))))).then((d: { ce?: Array<{ at: number; close: number }>; pe?: Array<{ at: number; close: number }>; read?: CombinedPremiumRead | null }) => {
+      fetch(`/api/option-premium/${encodeURIComponent(underlying)}/ATM/${sd}`).then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))))).then((d: { vwap?: VwapRead | null; ce?: Array<{ at: number; close: number }>; pe?: Array<{ at: number; close: number }>; read?: CombinedPremiumRead | null }) => {
         if (!alive) return;
+        if (d.vwap) setVwap(d.vwap);
         const ce = (d.ce ?? []).map(pp => ({ at: pp.at, close: pp.close }));
         const pe = (d.pe ?? []).map(pp => ({ at: pp.at, close: pp.close }));
-        if (ce.length >= 2 && pe.length >= 2) setPaths({ ce, pe, read: d.read ?? null });
+        if (ce.length >= 2 && pe.length >= 2) {
+          const sideF: FlowSide = stock.side ?? (stock.changePct != null && stock.changePct < 0 ? 'bearish' : 'bullish');
+          const read = d.read ?? combinedPremiumRead(ce, pe, sideF) ?? { read: 'wait' as const, divergence: 0, divergencePct: 0 };
+          setPaths({ ce, pe, read });
+        }
       }).catch(() => {});
     }
     return () => { alive = false; };

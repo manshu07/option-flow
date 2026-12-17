@@ -61,6 +61,34 @@ import { combinedPremiumReadServer } from './combinedPremium.mjs';
 import { optionRowFor, optionStrikesFor } from './optionMaster.mjs';
 import { readPremium, storePremium } from './premiumStore.mjs';
 
+// VWAP four-read from the WS-sampled premium store (owner 2026-12-17: verdict
+// was ALWAYS 'mixed' because chains/<SYM>.json held only 1 snapshot per symbol
+// — the four-read needs ≥2 CE/PE history points, which the 30s WS sampler has
+// in abundance). Builds synthetic chain snaps from the stored ATM curve.
+// Zero REST — the sampler is WS-only.
+async function vwapFromPremiumStore(sym, side) {
+  try {
+    const session = getLatestTradingSessionDate(new Date(Date.now()));
+    const stored = readPremium(SCAN_DIR, session, sym);
+    if (!stored?.ce?.length || !stored?.pe?.length) return null;
+    const byAt = new Map(stored.ce.map(p => [p.at, p.close]));
+    const chainSnaps = [];
+    for (const p of stored.pe) {
+      const ce = byAt.get(p.at);
+      if (ce != null) chainSnaps.push({ capturedAt: p.at, strikes: [{ strike: Number(stored.strike), call: { ltp: ce, volume: 1 }, put: { ltp: p.close, volume: 1 } }] });
+    }
+    if (chainSnaps.length < 2) return null;
+    const futFile = path.join(SCAN_DIR, session, 'futures', `${sym}.json`);
+    let futCandles = [];
+    try {
+      const fr = JSON.parse(fs.readFileSync(futFile, 'utf8'));
+      futCandles = (fr.months?.[0]?.candles ?? []).map(c => ({ at: c.at, close: c.close, volume: c.volume }));
+    } catch { /* direction read will be null without futures candles */ }
+    const { vwapFourRead } = await import('./vwapRead.mjs');
+    return vwapFourRead(chainSnaps, futCandles, Number(stored.strike), side === 'PE' ? 'PE' : 'CE');
+  } catch { return null; }
+}
+
 // ── ATM combined-premium warm sweep (owner 2026-12-15 "sab instruments me
 // gaps nahi"): one symbol per pass, round-robin over the universe during
 // market hours. Each charts fetch returns the FULL session path, so even a
@@ -1869,7 +1897,9 @@ async function handle(req, res) {
       const sessionNow = getLatestTradingSessionDate(new Date());
       const stored = readPremium(SCAN_DIR, sessionNow, underlying);
       if (stored?.ce?.length >= 2 && stored?.pe?.length >= 2) {
-        const body = { underlying, strike: stored.strike, side: side ?? null, session: stored.session, ce: stored.ce, pe: stored.pe, read: combinedPremiumReadServer(stored.ce, stored.pe, side === 'PE' ? 'PE' : 'CE'), stored: true };
+        const read = combinedPremiumReadServer(stored.ce, stored.pe, side === 'PE' ? 'PE' : 'CE');
+        const vwap = await vwapFromPremiumStore(underlying, side);
+        const body = { underlying, strike: stored.strike, side: side ?? null, session: stored.session, ce: stored.ce, pe: stored.pe, read, vwap, stored: true };
         return send(res, 200, body);
       }
       const memoKey = `${underlying}|ATM|${side}`;
