@@ -26,7 +26,7 @@ const TG_LOG = path.join(process.env.MF_DATA_DIR ?? path.join(process.cwd(), 'se
 function logMessage(recipient, text, parseMode, result) {
   try {
     mkdirSync(path.dirname(TG_LOG), { recursive: true });
-    writeFileSync(TG_LOG, JSON.stringify({ at: new Date().toISOString(), chat: String(recipient), parseMode: parseMode ?? null, ok: Boolean(result?.sent ?? result?.ok), desc: result?.description ?? null, text: String(text).slice(0, 200) }) + '\n', { flag: 'a' });
+    writeFileSync(TG_LOG, JSON.stringify({ at: new Date().toISOString(), chat: String(recipient), parseMode: parseMode ?? null, ok: Boolean(result?.sent ?? result?.ok), desc: result?.description ?? null, text: String(text).slice(0, 4000) }) + '\n', { flag: 'a' });
   } catch { /* logging must never break sending */ }
 }
 
