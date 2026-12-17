@@ -150,8 +150,10 @@ console.log(out.join('\n'));
 if (process.argv.includes('--send')) {
   const env = Object.fromEntries(fs.readFileSync('.env', 'utf8').split('\n').filter(l => l.includes('=') && !l.startsWith('#')).map(l => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim().replace(/^"|"$/g, '')]));
   const chats = [env.TELEGRAM_CHAT_ID, '913424150', '529489589', '7392311326'];
+  const message = out.join('\n').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const { sendTelegram } = await import('../server/telegram.mjs');
   for (const cid of [...new Set(chats)]) {
-    const res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: cid, text: out.join('\n') }) });
-    const j = await res.json(); console.error(cid, j.ok);
+    const res = await sendTelegram(message, { chatId: Number(cid), retry: true });
+    console.error(cid, res?.sent ? 'sent' : `NOT sent (${res?.reason ?? res?.status})`);
   }
 }
