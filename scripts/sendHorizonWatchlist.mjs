@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { cteForCard } from '../server/cte.mjs';
+import { sendTelegram } from '../server/telegram.mjs';
+import { activeChatIds, loadSubscribers } from '../server/subscribers.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -88,3 +90,17 @@ for (const r of picks(r => r.trend20 <= -8 && r.trend5 < 0, 'bear', 6)) out.push
 out.push('');
 out.push('📊 CTE = 8-TF engine on close futures candles · PA = close-in-day-range · ✓ = confirm · OI wall heaviest · निवेश सलाह नहीं');
 console.log(out.join('\n'));
+// Owner 2026-12-17 "ek hi aya he": this script only printed — the Telegram
+// send was missing. Send to owner + active subscribers (HTML parsed text).
+if (process.argv.includes('--dry')) process.exit(0);
+const message = out.join('\n').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const ownerChatId = process.env.TELEGRAM_CHAT_ID ?? null;
+const recipients = [...new Set([
+  ...(ownerChatId ? [Number(ownerChatId)] : []),
+  ...activeChatIds(loadSubscribers(new URL('../server/data/subscribers.json', import.meta.url).pathname)),
+])];
+console.log('\nsending to', recipients);
+for (const chatId of recipients) {
+  const result = await sendTelegram(message, { chatId, retry: true });
+  console.log(chatId, result?.sent ? 'sent' : `NOT sent (${result?.reason ?? result?.status ?? 'unknown'})`);
+}
