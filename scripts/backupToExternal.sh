@@ -105,7 +105,10 @@ echo "[$(stamp)] DONE archives $DST_ARC files, $((DST_SZ/1024))MB, dest $DEST" >
 # after a verified DONE backup, delete raw day folders older than 7 sessions —
 # ONLY when that date's gz archive exists locally (irreplaceable chain minutes).
 KEPT=0; FREED_MB=0
-for d in $(ls "$DATA/dhan" 2>/dev/null | grep -E '^\d{4}-\d{2}-\d{2}$' | sort | head -n -7); do
+all_dates=$(ls "$DATA/dhan" 2>/dev/null | grep -E '^\d{4}-\d{2}-\d{2}$' | sort)
+count=$(echo "$all_dates" | grep -c .)
+old_dates=$(echo "$all_dates" | head -n $((count > 7 ? count - 7 : 0)))
+for d in $old_dates; do
   if [ -f "$DATA/archives/dhan/$d.json.gz" ]; then
     size_mb=$(( $(du -sk "$DATA/dhan/$d" | cut -f1) / 1024 ))
     rm -rf "$DATA/dhan/$d" && KEPT=$((KEPT+1)) && FREED_MB=$((FREED_MB+size_mb))
