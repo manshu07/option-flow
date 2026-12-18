@@ -59,7 +59,7 @@ import zlib from 'node:zlib';
 import fsp from 'node:fs/promises';
 import { combinedPremiumReadServer } from './combinedPremium.mjs';
 import { optionRowFor, optionStrikesFor } from './optionMaster.mjs';
-import { readPremium, storePremium } from './premiumStore.mjs';
+import { readPremium, storePremium, readStrikePremium, storeStrikePremium } from './premiumStore.mjs';
 
 // VWAP four-read from the WS-sampled premium store (owner 2026-12-17: verdict
 // was ALWAYS 'mixed' because chains/<SYM>.json held only 1 snapshot per symbol
@@ -177,10 +177,20 @@ function sampleAllPremiumsWs() {
       if (!Number.isFinite(spot) || !strikes?.length) continue;
       const atmStrike = strikes.reduce((best, s) => (Math.abs(s - spot) < Math.abs(best - spot) ? s : best), strikes[0]);
       const chain = provider.liveChainFor(symbol, expiry);
-      const row = chain?.strikes?.find(s => s.strike === atmStrike);
+      if (!chain?.strikes?.length) continue;
+      const at = Date.now();
+      // Owner 2026-12-17 "charts mixed up": store EVERY window strike's CE/PE
+      // so each card shows its own strike's curve instantly (disk-first).
+      const nearSet = new Set(strikes.filter(s => Math.abs(s - spot) <= Math.max(6, spot * 0.02)));
+      for (const s of chain.strikes) {
+        if (!nearSet.has(s.strike)) continue;
+        const ceL = Number(s.call?.ltp); const peL = Number(s.put?.ltp);
+        if (!Number.isFinite(ceL) || ceL <= 0 || !Number.isFinite(peL) || peL <= 0) continue;
+        storeStrikePremium(SCAN_DIR, session, symbol, s.strike, at, ceL, peL);
+      }
+      const row = chain.strikes.find(s => s.strike === atmStrike);
       const ce = Number(row?.call?.ltp); const pe = Number(row?.put?.ltp);
       if (!Number.isFinite(ce) || ce <= 0 || !Number.isFinite(pe) || pe <= 0) continue;
-      const at = Date.now();
       storePremium(SCAN_DIR, session, { symbol, strike: atmStrike, session, updatedAt: at, ce: [{ at, close: ce }], pe: [{ at, close: pe }], read: null });
     } catch { /* keep sampling the rest */ }
   }
@@ -1860,7 +1870,18 @@ async function handle(req, res) {
       const strike = Number(strikeStr);
       // Disk-first: the warm sweep stores each symbol's ATM curve — serve it
       // instantly when the requested strike matches, no Dhan queue wait.
-      const stored = readPremium(SCAN_DIR, getLatestTradingSessionDate(new Date()), underlying);
+      const sessionToday = getLatestTradingSessionDate(new Date());
+      // Per-strike store first (owner 2026-12-17: cards must show THEIR OWN
+      // strike's curve, not the ATM fallback — 1.2x-better-than-that).
+      const strikeStore = readStrikePremium(SCAN_DIR, sessionToday, underlying);
+      const strikeEntry = strikeStore?.[String(strike)];
+      if (strikeEntry?.ce?.length >= 2 && strikeEntry?.pe?.length >= 2) {
+        const ce = strikeEntry.ce.map(p => ({ at: p.at, close: p.close }));
+        const pe = strikeEntry.pe.map(p => ({ at: p.at, close: p.close }));
+        const body = { underlying, strike, side: side ?? null, session: sessionToday, ce, pe, read: combinedPremiumReadServer(ce, pe, side === 'PE' ? 'PE' : 'CE'), stored: true };
+        return send(res, 200, body);
+      }
+      const stored = readPremium(SCAN_DIR, sessionToday, underlying);
       if (stored && Number(stored.strike) === strike && stored.ce.length >= 2 && stored.pe.length >= 2) {
         const body = { underlying, strike, side: side ?? null, session: stored.session, ce: stored.ce, pe: stored.pe, read: combinedPremiumReadServer(stored.ce, stored.pe, side === 'PE' ? 'PE' : 'CE'), stored: true };
         return send(res, 200, body);
