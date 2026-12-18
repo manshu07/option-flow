@@ -13,6 +13,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LOG = path.join(ROOT, 'server', 'data', 'telegram-log.jsonl');
 const ist = new Date(Date.now() + 5.5 * 3600_000);
 const today = ist.toISOString().slice(0, 10);
+const STOP = new Set(['OI','PE','CE','TOP','THE','AND','FOR','VWAP','CTE','IV','RSI','PA','GEX','SGX','NIFTY','BANKNIFTY','SENSEX','FINNIFTY','MIDCPNIFTY','NIFTYNXT','BANKEX','SENSEX50','FOCIT','SUPPORTED','SUPPORT','RESISTANCE','NONE','BUY','SELL','WAIT','SL','TGT','RISK','MAE','MFE','VOL','VOLUME','ONLY','REFERENCE','PENDING','STRIKE','LANE','CONFLUENCE','CANDIDATES','AVG','IST','UDIFF','TG','BULL','BEAR','UP','DOWN','SYM','SYMS','LTP','SIDE','NONE','LOW','LTP','R1','S1','S2','R2','DEC','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV']);
 
 const bull = new Map(), bear = new Map(), neutral = new Map();
 const seen = new Set();
@@ -30,22 +31,22 @@ for (const line of fs.readFileSync(LOG, 'utf8').split('\n')) {
   else if (U.includes('VOLUME BREAKOUT')) kind = 'breakout';
   if (!kind || seen.has(kind + txt.slice(60, 120))) continue;
   seen.add(kind + txt.slice(60, 120));
-  const syms = [...new Set((txt.match(/\b[A-Z][A-Z&]{2,13}\b/g) || []).filter(s => !['OI', 'PE', 'CE', 'TOP', 'THE', 'AND', 'FOR', 'VWAP', 'CTE', 'IV', 'RSI', 'PA', 'GEX', 'SGX', 'NIFTY', 'BANKNIFTY', 'SENSEX', 'FINNIFTY', 'MIDCPNIFTY', 'NIFTYNXT', 'BANKEX', 'SENSEX50', 'FOCIT', 'SUPPORTED', 'SUPPORT', 'RESISTANCE', 'NONE', 'BUY', 'SELL', 'WAIT', 'SL', 'TGT', 'RISK', 'MAE', 'MFE', 'VOL', 'ONLY', 'REFERENCE', 'PENDING', 'STRIKE', 'LANE', 'CANDIDATES', 'AVG', 'IST', 'UDIFF', 'TG', 'NONE'].includes(s)))];
+  const syms = [...new Set((txt.match(/\b[A-Z][A-Z&]{2,13}\b/g) || []).filter(s => !STOP.has(s)))];
   if (kind === 'brief') {
     // split by BULL / BEAR sections
     const parts = txt.split(/(?:^|\n)[^\n]*BULL[^\n]*/i);
     const rest = txt.slice(parts[0].length);
     const bearPart = rest.split(/BEAR/i)[1];
     const bullPart = rest.split(/BEAR/i)[0];
-    for (const s of (bullPart.match(/\b[A-Z][A-Z&]{2,13}\b/g) || [])) if (!['BEAR','BULL','NONE','OI'].includes(s)) bull.set(s, (bull.get(s) ?? 0) + 1);
-    for (const s of (bearPart?.match(/\b[A-Z][A-Z&]{2,13}\b/g) || [])) if (!['BEAR','BULL','NONE','OI'].includes(s)) bear.set(s, (bear.get(s) ?? 0) + 1);
+    for (const s of (bullPart.match(/\b[A-Z][A-Z&]{2,13}\b/g) || [])) if (!STOP.has(s)) bull.set(s, (bull.get(s) ?? 0) + 1);
+    for (const s of (bearPart?.match(/\b[A-Z][A-Z&]{2,13}\b/g) || [])) if (!STOP.has(s)) bear.set(s, (bear.get(s) ?? 0) + 1);
   } else if (kind === 'breakout') {
     const upPart = txt.split(/▲/)[1]?.split(/▼/)[0];
     const dnPart = txt.split(/▼/)[1];
-    for (const s of (upPart?.match(/\b[A-Z][A-Z&]{2,13}\b/g) || [])) if (!['UP','DOWN','CE','PE','OI'].includes(s)) bull.set(s, (bull.get(s) ?? 0) + 1);
-    for (const s of (dnPart?.match(/\b[A-Z][A-Z&]{2,13}\b/g) || [])) if (!['UP','DOWN','CE','PE','OI'].includes(s)) bear.set(s, (bear.get(s) ?? 0) + 1);
+    for (const s of (upPart?.match(/\b[A-Z][A-Z&]{2,13}\b/g) || [])) if (!STOP.has(s)) bull.set(s, (bull.get(s) ?? 0) + 1);
+    for (const s of (dnPart?.match(/\b[A-Z][A-Z&]{2,13}\b/g) || [])) if (!STOP.has(s)) bear.set(s, (bear.get(s) ?? 0) + 1);
   } else if (kind === 'confluence') {
-    for (const s of (txt.match(/\b[A-Z][A-Z&]{2,13}\b/g) || [])) if (!['BULL','BEAR','NONE','CTE','OI','PA','NONE'].includes(s)) {
+    for (const s of (txt.match(/\b[A-Z][A-Z&]{2,13}\b/g) || [])) if (!STOP.has(s)) {
       if (/BULL/i.test(txt)) bull.set(s, (bull.get(s) ?? 0) + 1); else if (/BEAR/i.test(txt)) bear.set(s, (bear.get(s) ?? 0) + 1);
     }
   } else if (kind === 'horizon') {
