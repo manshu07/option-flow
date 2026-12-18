@@ -30,7 +30,7 @@ for (const line of fs.readFileSync(LOG, 'utf8').split('\n')) {
   else if (U.includes('VOLUME BREAKOUT')) kind = 'breakout';
   if (!kind || seen.has(kind + txt.slice(60, 120))) continue;
   seen.add(kind + txt.slice(60, 120));
-  const syms = [...new Set((txt.match(/\b[A-Z][A-Z&]{2,13}\b/g) || []).filter(s => !['OI', 'PE', 'CE', 'TOP', 'THE', 'AND', 'FOR', 'VWAP', 'CTE', 'IV', 'RSI', 'PA', 'GEX', 'SGX', 'NIFTY', 'BANKNIFTY', 'SENSEX', 'FINNIFTY', 'MIDCPNIFTY', 'NIFTYNXT', 'BANKEX', 'SENSEX50', 'FOCIT', 'SUPPORTED', 'SUPPORT', 'RESISTANCE', 'NONE', 'BUY', 'SELL', 'WAIT', 'SL', 'TGT', 'RISK', 'MAE', 'MFE'].includes(s)))];
+  const syms = [...new Set((txt.match(/\b[A-Z][A-Z&]{2,13}\b/g) || []).filter(s => !['OI', 'PE', 'CE', 'TOP', 'THE', 'AND', 'FOR', 'VWAP', 'CTE', 'IV', 'RSI', 'PA', 'GEX', 'SGX', 'NIFTY', 'BANKNIFTY', 'SENSEX', 'FINNIFTY', 'MIDCPNIFTY', 'NIFTYNXT', 'BANKEX', 'SENSEX50', 'FOCIT', 'SUPPORTED', 'SUPPORT', 'RESISTANCE', 'NONE', 'BUY', 'SELL', 'WAIT', 'SL', 'TGT', 'RISK', 'MAE', 'MFE', 'VOL', 'ONLY', 'REFERENCE', 'PENDING', 'STRIKE', 'LANE', 'CANDIDATES', 'AVG', 'IST', 'UDIFF', 'TG', 'NONE'].includes(s)))];
   if (kind === 'brief') {
     // split by BULL / BEAR sections
     const parts = txt.split(/(?:^|\n)[^\n]*BULL[^\n]*/i);
