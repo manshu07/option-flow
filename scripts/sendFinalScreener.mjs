@@ -65,15 +65,23 @@ const best = (dir) => [...dir.entries()]
   .filter(x => x.lists >= 2)
   .sort((a, b) => b.score - a.score);
 const bullBest = best(bull), bearBest = best(bear);
-const rows = list => list.map(x => `• ${x.sym} — ${x.lists} lists${x.horizon ? ' + horizon' : ''}`).join('\n');
+const rows = list => list.map(x => `• ${x.sym} — ${x.lists} list${x.lists > 1 ? 's' : ''}${x.horizon ? ' + horizon' : ''}`).join('\n');
+// Owner 2026-12-22 "yaha pe nam do": ALWAYS give names — full confluence first,
+// then the best single-list candidates with their source list named.
+const singles = dir => [...dir.entries()].filter(([, c]) => c === 1)
+  .map(([sym, c]) => ({ sym, lists: c, score: c + (neutral.has(sym) ? 0.5 : 0), horizon: neutral.has(sym) }))
+  .sort((a, b) => b.score - a.score);
 const text = [
-  `🏆 FINAL SCREENER (today ${today}) — sirf CONFLUENCE names (≥2 lists same direction)\n`,
-  `🟢 BULL confluence:`,
-  bullBest.length ? rows(bullBest.slice(0, 8)) || 'none' : '  none today',
-  `\n🔴 BEAR confluence:`,
-  bearBest.length ? rows(bearBest.slice(0, 8)) || 'none' : '  none today',
+  `🏆 FINAL SCREENER (today ${today})`,
+  bullBest.length ? `\n🟢 STRONG BULL (≥2 lists confluence):\n${rows(bullBest.slice(0, 6))}` : '',
+  bearBest.length ? `\n🔴 STRONG BEAR (≥2 lists confluence):\n${rows(bearBest.slice(0, 6))}` : '',
+  `\n📋 BEST CANDIDATES (single-list — confluence nahi bana, confirm with popup four-read):`,
+  bullBest.length === 0 && bearBest.length === 0
+    ? `BULL: ${singles(bull).slice(0, 4).map(x => x.sym).join(', ') || 'none'}\nBEAR: ${singles(bear).slice(0, 4).map(x => x.sym).join(', ') || 'none'}`
+    : (bullBest.length === 0 ? `BULL single-list: ${singles(bull).slice(0, 4).map(x => `${x.sym} (${x.horizon ? '+horizon' : '1 list'})`).join(', ') || 'none'}` : '')
+      + (bearBest.length === 0 ? `\nBEAR single-list: ${singles(bear).slice(0, 4).map(x => x.sym).join(', ') || 'none'}` : ''),
   `\nsource lists: morning brief, volume breakout, confluence${neutral.size ? ', horizon' : ''} — ${bull.size + bear.size} unique symbols scanned`,
-].join('\n');
+].filter(Boolean).join('\n');
 console.log(text);
 if (process.argv.includes('--dry')) process.exit(0);
 const ownerChatId = process.env.TELEGRAM_CHAT_ID ?? null;
