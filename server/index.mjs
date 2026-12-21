@@ -66,6 +66,29 @@ import { readPremium, storePremium, readStrikePremium, storeStrikePremium } from
 // — the four-read needs ≥2 CE/PE history points, which the 30s WS sampler has
 // in abundance). Builds synthetic chain snaps from the stored ATM curve.
 // Zero REST — the sampler is WS-only.
+function readPremiumCurveAnyDay(scanDir, session, sym, strike) {
+  // Pre-open seeding (owner 2026-12-18 "9 baje dono charts loaded"): if today's
+  // curve is empty, serve the last completed session's stored curve so charts
+  // render from 09:00; live data replaces it once the burst starts.
+  const today = readStrikePremium(scanDir, session, sym)?.[String(strike)];
+  if (today?.ce?.length >= 2 && today?.pe?.length >= 2) return { ce: today.ce, pe: today.pe, day: session };
+  try {
+    const prev = new Date(Date.now() + 5.5 * 3600_000);
+    for (let i = 0; i < 6; i++) {
+      prev.setUTCDate(prev.getUTCDate() - 1);
+      const pd = prev.toISOString().slice(0, 10);
+      if ([0, 6].includes(prev.getUTCDay())) continue;
+      const stored = readPremium(scanDir, pd, sym);
+      if (stored && Number(stored.strike) === Number(strike) && stored.ce?.length >= 2 && stored.pe?.length >= 2) {
+        return { ce: stored.ce, pe: stored.pe, day: pd };
+      }
+      const strikes = readStrikePremium(scanDir, pd, sym)?.[String(strike)];
+      if (strikes?.ce?.length >= 2 && strikes?.pe?.length >= 2) return { ce: strikes.ce, pe: strikes.pe, day: pd };
+    }
+  } catch { /* ignore */ }
+  return null;
+}
+
 async function vwapFromPremiumStore(sym, side) {
   try {
     const session = getLatestTradingSessionDate(new Date(Date.now()));
@@ -1921,6 +1944,15 @@ async function handle(req, res) {
         const read = combinedPremiumReadServer(stored.ce, stored.pe, side === 'PE' ? 'PE' : 'CE');
         const vwap = await vwapFromPremiumStore(underlying, side);
         const body = { underlying, strike: stored.strike, side: side ?? null, session: stored.session, ce: stored.ce, pe: stored.pe, read, vwap, stored: true };
+        return send(res, 200, body);
+      }
+      // Pre-open seeding (owner 2026-12-18 "9 baje dono charts loaded"): today's
+      // curve empty → last completed session's stored curve, charts render from
+      // 09:00 and live data swaps in once the opening burst starts.
+      const seeded = readPremiumCurveAnyDay(SCAN_DIR, sessionNow, underlying, stored?.strike ?? 0);
+      if (seeded) {
+        const read = combinedPremiumReadServer(seeded.ce, seeded.pe, side === 'PE' ? 'PE' : 'CE');
+        const body = { underlying, strike: stored?.strike ?? 0, side: side ?? null, session: seeded.day, ce: seeded.ce, pe: seeded.pe, read, stored: true, seeded: true };
         return send(res, 200, body);
       }
       const memoKey = `${underlying}|ATM|${side}`;
