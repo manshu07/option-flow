@@ -589,9 +589,9 @@ let vixAt = 0;
     if (path.startsWith('/charts/')) {
       const ist = new Date(Date.now() + 5.5 * 3600_000);
       const mins = ist.getUTCHours() * 60 + ist.getUTCMinutes();
-      if (mins >= 555 && mins < 585) {
-        const waitMs = Math.min((585 - mins) * 60_000 - ist.getUTCSeconds() * 1000, 600_000);
-        console.warn(`dhan: opening charts freeze — charts call deferred ${Math.round(waitMs / 1000)}s (09:15-09:45 storm window)`);
+      if (mins >= 555 && mins < 570) {
+        const waitMs = Math.min((570 - mins) * 60_000 - ist.getUTCSeconds() * 1000, 600_000);
+        console.warn(`dhan: opening charts freeze — charts call deferred ${Math.round(waitMs / 1000)}s (09:15-09:30 storm window)`);
         await sleep(waitMs);
       }
     }
