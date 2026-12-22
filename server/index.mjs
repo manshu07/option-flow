@@ -1477,8 +1477,13 @@ async function futuresWarmPass() {
     // to crawl all 236 symbols through /charts — a guaranteed 429 storm that
     // starved every build pass and index-spot quote for 45 minutes. In-session
     // the cache fills from live WS ticks + the disk fast path anyway.
-    if (provider.id === 'dhan' && (isMarketSessionTime(at, 'NSE') || isMarketSessionTime(at, 'MCX'))) {
-      log('futures warm pass skipped (in-session — cache fills from live ticks)');
+    const dow = new Date(at + 5.5 * 3600_000).getUTCDay();
+    if (provider.id === 'dhan' && (dow >= 1 && dow <= 5)) {
+      // Weekday skip (owner 2026-12-18: the 09:0x pre-open boot slipped past the
+      // in-session check and crawled all symbols → 429 storm at open). On
+      // trading days the cache fills from live WS ticks + disk anyway — the
+      // crawl only ever made sense on weekends for backfill.
+      log('futures warm pass skipped (weekday — WS + disk fill the cache)');
       return;
     }
     const nseSession = getLatestTradingSessionDate(new Date(at));
