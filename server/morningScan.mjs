@@ -103,7 +103,20 @@ export function runMorningScan({ date, snapshot, openSnapshot, readFutDaily }) {
       vwapHint: 'SL = session VWAP (5-min close) · TGT = 2×risk',
     });
   }
-  return { niftySide, niftyPct: +niftyPct.toFixed(2), fires };
+  // DAILY CAP (owner-approved 2026-12-22, backtest 40 fires: baseline 25% hits
+  // 6 disasters → cap-3-by-OI 50% hits 1 disaster): ek bade move day pe scan
+  // sab kuch ek direction me fire karta tha (12-17: 25 shorts, agle din bounce
+  // me sab mar gaye). Best-3 by OI-conviction rakho, baaki audit ke liye dropped.
+  const dropped = [];
+  const bySide = { long: [], short: [] };
+  for (const f of fires) bySide[f.side].push(f);
+  const capped = [];
+  for (const side of Object.keys(bySide)) {
+    bySide[side].sort((a, b) => (b.oi ?? 0) - (a.oi ?? 0));
+    capped.push(...bySide[side].slice(0, 3));
+    dropped.push(...bySide[side].slice(3).map(f => ({ symbol: f.symbol, side: f.side, oi: f.oi })));
+  }
+  return { niftySide, niftyPct: +niftyPct.toFixed(2), fires: capped, dropped };
 }
 
 /** Owner-only [SCAN] telegram message. */
