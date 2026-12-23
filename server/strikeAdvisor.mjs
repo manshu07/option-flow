@@ -232,6 +232,43 @@ function gammaCandidateData(series, candidates, bias, walls, now) {
 }
 
 /** The card's numbers — all computed here, never by the model. */
+
+// STRUCTURE SL (owner 2026-12-23 "SL me PDL wala logic rakhna he"): CE exits
+// when the underlying breaks yesterday's low −1%; PE when it breaks yesterday's
+// high +1%. The card's premium SL is the IV-implied premium at that underlying
+// level (same mapping as the needs/underlying-target code), so the existing
+// level-alert pipeline keeps working. Fallback to fib SL when anything is
+// missing (no fut-daily row, no IV, stop on the wrong side of entry).
+function prevDayStructure(symbol) {
+  try {
+    const j = JSON.parse(readFileSync(join(FUT_DAILY_DIR, `${symbol}.json`), 'utf8'));
+    const rows = j.rows || j.candles || [];
+    const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+    const prev = rows.filter(r => r.date < today).sort((a, b) => a.date.localeCompare(b.date)).at(-1);
+    if (!prev || !Number.isFinite(prev.low) || !Number.isFinite(prev.high)) return null;
+    return { pdl: prev.low, pdh: prev.high };
+  } catch { return null; }
+}
+
+export function structureSl(card, spot, symbol) {
+  if (process.env.SL_STRUCTURE_BASIS !== 'on') return null;
+  if (!Number.isFinite(spot) || spot <= 0 || !card.entry || !card.strike || !card.expiry) return null;
+  const isCE = card.side === 'CE';
+  if (!isCE && card.side !== 'PE') return null;
+  const prev = prevDayStructure(symbol);
+  if (!prev) return null;
+  const level = isCE ? prev.pdl * 0.99 : prev.pdh * 1.01;
+  const years = yearsToExpiry(card.expiry, Date.now());
+  if (!years) return null;
+  const iv = optionIv({ premium: card.entry, spot, strike: card.strike, years, side: card.side, captured: card.iv }) ?? card.iv;
+  if (!iv) return null;
+  const prem = premiumAtLevel({ level, strike: card.strike, years, iv, side: card.side });
+  if (!Number.isFinite(prem) || prem <= 0) return null;
+  if (isCE && prem >= card.entry) return null;
+  if (!isCE && prem >= card.entry) return null;
+  return { sl: snapTick(prem), slBasis: isCE ? 'structure-pdl-1%' : 'structure-pdh+1%', structureLevel: Math.round(level * 100) / 100 };
+}
+
 export function levelsFor(candidate, walls) {
   return {
     entry: round2(candidate.ltp),
@@ -320,6 +357,10 @@ export function advisorDecisions(watches, answers, { qualityYes = QUALITY_YES, p
       atr: null,
       disclaimer: DISCLAIMER,
     });
+  }
+  for (const card of cards) {
+    const ov = structureSl(card, card.spot, card.symbol);
+    if (ov) Object.assign(card, ov);
   }
   return { cards, skipped };
 }
@@ -1547,6 +1588,10 @@ export async function runAdvisor(market, { obsPath, watches, now = Date.now(), l
       atr: null,
       disclaimer: DISCLAIMER,
     }));
+    for (const card of reCards) {
+      const ov = structureSl(card, Number.isFinite(card.spot) ? card.spot : null, card.symbol);
+      if (ov) Object.assign(card, ov);
+    }
     if (reCards.length) log(`advisor re-entry cards: ${reCards.map(card => `${card.symbol} ${card.strike}${card.side} (RE-ENTRY)`).join(', ')}`);
     const cardsToFinish = await enrichWithFuturesAtr([...early, ...reCards], { readFuturesSnapshot, sessionDate, now, log });
     const kept = [];
