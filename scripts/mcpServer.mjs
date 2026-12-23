@@ -20,21 +20,31 @@ async function api(p) {
   } catch (e) { return { error: String(e).slice(0, 80) }; }
 }
 function placePaper(order) {
+  // Owner rules 2026-12-23: min RR 1:1 (target 1:2) + SL/TGT required.
+  const entry = Number(order.entryPremium) || null;
+  const sl = Number(order.sl) || null;
+  const tgt = Number(order.tgt) || null;
+  if (!entry || !sl || !tgt) return { placed: false, reason: 'entry/sl/tgt required — RR 1:1/1:2 ke bina order reject (owner rule)' };
+  const riskPts = Math.abs(entry - sl);
+  const rr = riskPts > 0 ? Math.abs(tgt - entry) / riskPts : 0;
+  if (rr < 1.0) return { placed: false, reason: `RR ${rr.toFixed(2)} < 1.0 — REJECT (owner rule: minim 1:1, target 1:2)` };
   const j = (() => { try { return JSON.parse(fs.readFileSync(PAPER, 'utf8')); } catch { return { orders: [] }; } })();
-  const entry = {
+  const rec = {
     ts: Date.now(),
     date: new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10),
     symbol: order.symbol, side: order.side, strike: order.strike,
-    entryPremium: order.entryPremium ?? null,
+    entryPremium: entry, sl, tgt,
+    rr: Math.round(rr * 100) / 100,
+    qty: Number(order.qty) || 1,
     confidence: order.confidence ?? null,
     reason: String(order.reason ?? '').slice(0, 300),
     model: order.model ?? 'qwen3',
     graded: false,
   };
-  j.orders = (j.orders || []).filter(o => !(o.date === entry.date && o.symbol === entry.symbol && o.side === entry.side));
-  j.orders.push(entry);
+  j.orders = (j.orders || []).filter(o => !(o.date === rec.date && o.symbol === rec.symbol && o.side === rec.side));
+  j.orders.push(rec);
   fs.writeFileSync(PAPER, JSON.stringify(j, null, 1));
-  return { placed: true, order: entry };
+  return { placed: true, order: rec };
 }
 
 const TOOLS = [
@@ -45,7 +55,7 @@ const TOOLS = [
   { name: 'get_cards', description: 'Observation cards with outcomes: entry/SL/TGT, MFE%, result per card. Arg optional: date (YYYY-MM-DD), default today.', inputSchema: { type: 'object', properties: { date: { type: 'string' } }, additionalProperties: false } },
   { name: 'get_scan', description: "Today's morning-scan fires + dropped candidates (the gated watchlist).", inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'get_candidates', description: 'GATED trade candidates for paper trading: today scan fires with OI conviction + live four-read verdicts. THIS is the candidate pool the AI trades from.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
-  { name: 'place_paper_order', description: 'Place a PAPER trade (simulated, never live). Args: symbol, side (CE|PE), strike, entryPremium, confidence 0-1, reason (short Hinglish/English).', inputSchema: { type: 'object', properties: { symbol: { type: 'string' }, side: { type: 'string', enum: ['CE', 'PE'] }, strike: { type: 'number' }, entryPremium: { type: 'number' }, confidence: { type: 'number' }, reason: { type: 'string' } }, required: ['symbol', 'side', 'strike'], additionalProperties: false } },
+  { name: 'place_paper_order', description: 'Place a PAPER trade (simulated, never live). REQUIRES sl + tgt — RR must be >= 1:1 (owner rule; target 1:2). Args: symbol, side (CE|PE), strike, entryPremium, sl, tgt, confidence, reason.', inputSchema: { type: 'object', properties: { symbol: { type: 'string' }, side: { type: 'string', enum: ['CE', 'PE'] }, strike: { type: 'number' }, entryPremium: { type: 'number' }, sl: { type: 'number' }, tgt: { type: 'number' }, confidence: { type: 'number' }, reason: { type: 'string' } }, required: ['symbol', 'side', 'strike', 'entryPremium', 'sl', 'tgt'], additionalProperties: false } },
 ];
 
 async function callTool(name, args = {}) {

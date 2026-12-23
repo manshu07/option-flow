@@ -15,6 +15,25 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MODEL = process.env.OLLAMA_MODEL ?? 'qwen3:1.7b';
 const LOG = path.join(ROOT, 'server', 'data', 'logs', 'aitrader.log');
 const PAPER = path.join(ROOT, 'server', 'data', 'paper-trades.json');
+const FUND = path.join(ROOT, 'server', 'data', 'paper-fund.json');
+const LESSONS = path.join(ROOT, 'server', 'data', 'paper-lessons.json');
+const FUND_CAPITAL = 1_000_000;      // owner: 10L paper fund
+const RISK_PCT = 2;                  // 2% of fund risked per trade
+const RR_MIN = 1.0;                  // owner: minimum RR 1:1 (target 1:2)
+const rrOf = (entry, sl, tgt) => { const risk = Math.abs(entry - sl); return risk > 0 ? Math.abs(tgt - entry) / risk : 0; };
+function fundState() { const j = JSON.parse(fs.readFileSync(FUND, 'utf8')); j.balance = j.fund + (j.realized ?? 0) - (j.openCapital ?? 0); return j; }
+function saveFund(j) { j.balance = j.fund + (j.realized ?? 0) - (j.openCapital ?? 0); fs.writeFileSync(FUND, JSON.stringify(j, null, 1)); }
+function loadLessons(n = 8) { try { const j = JSON.parse(fs.readFileSync(LESSONS, 'utf8')); return (j.lessons || []).slice(-n); } catch { return []; } }
+function addLesson(sym, pnlPct, reason, ctx) {
+  let j = { lessons: [] };
+  try { j = JSON.parse(fs.readFileSync(LESSONS, 'utf8')); } catch { /* new */ }
+  j.lessons.push({ ts: new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 16), symbol: sym, pnlPct, entryReason: String(reason ?? '').slice(0, 120), lesson: null });
+  fs.writeFileSync(LESSONS, JSON.stringify(j, null, 1));
+  return j.lessons.length; // index of the lesson to fill
+}
+function fillLesson(idx, lesson) {
+  try { const j = JSON.parse(fs.readFileSync(LESSONS, 'utf8')); if (j.lessons[idx]) { j.lessons[idx].lesson = String(lesson).slice(0, 200); fs.writeFileSync(LESSONS, JSON.stringify(j, null, 1)); } } catch { /* ignore */ }
+}
 const log = m => fs.appendFileSync(LOG, `[${new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(11, 19)} IST] ${m}\n`);
 
 const mcp = spawn('node', [path.join(ROOT, 'scripts', 'mcpServer.mjs')], { cwd: ROOT });
@@ -107,12 +126,17 @@ async function decideEntry(mkt, vix, openCount) {
     .map(x => ({ symbol: x.s, chgPct: +((x.sp - x.pc) / x.pc * 100).toFixed(2) }))
     .filter(x => Math.abs(x.chgPct) >= 0.8).sort((a, b) => b.chgPct - a.chgPct);
   const nifty = sers.find(x => x.s === 'NIFTY');
+  const fund = fundState();
+  const lessons = loadLessons();
+  const lessonsTxt = lessons.length ? '\nAPNI BHUL SE SIKHO — pichhli galtiyan (dobara mat karna):\n' + lessons.map(l => `- ${l.symbol} (${l.pnlPct}%): ${l.lesson}`).join('\n') : '';
   const prompt = `Aaj ka Indian market data (intraday):
 NIFTY: ${nifty ? nifty.sp + ' (' + ((nifty.sp - nifty.pc) / nifty.pc * 100).toFixed(2) + '%)' : 'n/a'} | VIX: ${vix}
 TOP GAINERS: ${JSON.stringify(movers.slice(0, 10))}
 TOP LOSERS: ${JSON.stringify(movers.slice(-10).reverse())}
-Tum ek cautious intraday options trader ho. Decide karo kaunse stock options paper-trade karne hain. Rules: max ${Math.max(0, 2 - openCount)} naye orders; sirf listed names; weak conviction = kam/empty orders. CE = stock upar, PE = niche.
-Respond ONLY JSON: {"orders":[{"symbol":"X","side":"CE","confidence":0.5,"reason":"one line"}]}`;
+PAPER FUND balance: Rs ${fund.balance.toLocaleString('en-IN')} (risk per trade: 2% = Rs ${Math.round(fund.balance * RISK_PCT / 100).toLocaleString('en-IN')})
+${lessonsTxt}
+Tum ek cautious intraday options trader ho. Decide karo kaunse stock options paper-trade karne hain. Rules: max ${Math.max(0, 2 - openCount)} naye orders; sirf listed names; weak conviction = kam/empty orders. CE = stock upar, PE = niche. HAR order me SL aur TGT dono do — RISK:REWARD minimum 1:1 hona chahiye (target 1:2).
+Respond ONLY JSON: {"orders":[{"symbol":"X","side":"CE","strike":123.4,"entryPremium":45.6,"sl":38.2,"tgt":60.1,"confidence":0.5,"reason":"one line"}]}`;
   const raw = await ollama(prompt);
   const parsed = parseJSON(raw);
   if (!parsed?.orders?.length) { log('AI: no new entries'); return; }
@@ -123,11 +147,24 @@ Respond ONLY JSON: {"orders":[{"symbol":"X","side":"CE","confidence":0.5,"reason
     const spot = Number((mkt.series.find(it => it.s === sym) || {}).sp);
     if (!spot) continue;
     const strike = Number(o.strike) || Math.round(spot / 10) * 10;
-    const premium = livePremium(sym, strike, side) ?? (Number(o.entryPremium) || null);
-    if (!premium) continue;
+    const entry = Number(o.entryPremium) || null;
+    const sl = Number(o.sl) || null;
+    const tgt = Number(o.tgt) || null;
+    if (!entry || !sl || !tgt) { log(`${sym}: entry/sl/tgt missing — RR nahi ban sakta, skip`); continue; }
+    const riskPts = Math.abs(entry - sl);
+    const rr = riskPts > 0 ? Math.abs(tgt - entry) / riskPts : 0;
+    if (rr < RR_MIN) { log(`${sym}: RR ${rr.toFixed(2)} < ${RR_MIN} — REJECT (owner rule: minim 1:1, target 1:2)`); continue; }
+    const slPct = riskPts / entry * 100;
+    const riskAmt = fund.balance * (RISK_PCT / 100);
+    let qty = slPct > 0 ? Math.floor(riskAmt / (entry * slPct / 100)) : 0;
+    let capital = entry * qty;
+    if (capital > fund.balance) { qty = Math.max(1, Math.floor(fund.balance / entry)); capital = entry * qty; }
+    if (qty < 1) { log(`${sym}: qty 0 — skip`); continue; }
     if (j.orders.some(x => x.date === todayKey() && x.symbol === sym && x.side === side)) continue;
-    j.orders.push({ ts: Date.now(), date: todayKey(), symbol: sym, side, strike, entryPremium: premium, confidence: Number(o.confidence ?? 0.5), reason: String(o.reason ?? '').slice(0, 200), model: MODEL, graded: false });
-    log(`AI ENTRY: ${sym} ${strike}${side} @ ${premium}`);
+    j.orders.push({ ts: Date.now(), date: todayKey(), symbol: sym, side, strike, entryPremium: entry, sl, tgt, qty, capital, rr: Math.round(rr * 100) / 100, confidence: Number(o.confidence ?? 0.5), reason: String(o.reason ?? '').slice(0, 200), model: MODEL, graded: false });
+    j.openCapital = (j.openCapital ?? 0) + capital;
+    saveFund(j);
+    log(`AI ENTRY: ${sym} ${strike}${side} @ ${entry} qty ${qty} | RR ${rr.toFixed(2)} | capital ${Math.round(capital).toLocaleString('en-IN')}`);
   }
   savePaper(j);
 }

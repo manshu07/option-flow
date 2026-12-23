@@ -28,7 +28,39 @@ for (const o of j.orders || []) {
     o.pnlPct = Math.round(pnlPct * 10) / 10;
     o.graded = true;
     changed = true;
-    console.log(`${o.symbol} ${o.strike}${o.side} entry ${o.entryPremium} → exit ${last} = ${o.result} (${o.pnlPct}%)`);
+    // R-multiple vs planned SL (owner rule context: RR 1:1 min, target 1:2)
+    if (Number.isFinite(o.sl) && Number.isFinite(o.entryPremium) && o.entryPremium !== o.sl) {
+      o.rMultiple = Math.round(((last - o.entryPremium) / Math.abs(o.entryPremium - o.sl)) * 100) / 100;
+    }
+    // fund realized PnL (qty-based)
+    const qty = Number(o.qty) || 1;
+    const fundFile = path.join(ROOT, 'server', 'data', 'paper-fund.json');
+    let fund = { fund: 1_000_000, realized: 0, openCapital: 0, balance: 1_000_000 };
+    try { fund = JSON.parse(fs.readFileSync(fundFile, 'utf8')); } catch { /* default */ }
+    const pnlRs = (last - o.entryPremium) * qty;
+    fund.realized = Math.round(((fund.realized ?? 0) + pnlRs) * 100) / 100;
+    fund.openCapital = Math.max(0, (fund.openCapital ?? 0) - (Number(o.capital) || 0));
+    fund.balance = fund.fund + (fund.realized ?? 0) - (fund.openCapital ?? 0);
+    fs.writeFileSync(fundFile, JSON.stringify(fund, null, 1));
+    // AI lesson on losses (owner: apni bhul se sikhna chaiye)
+    if (o.result === 'loss') {
+      try {
+        const env = Object.fromEntries(fs.readFileSync(path.join(ROOT, '.env'), 'utf8').split('\n').filter(l => l.includes('=') && !l.trim().startsWith('#')).map(l => { const i = l.indexOf('='); return [l.slice(0, i).trim(), l.slice(i + 1).trim().replace(/^"|"$/g, '')]; }));
+        const rr = o.rr != null ? o.rr : '?';
+        const lp = `Tumne ye paper trade liya tha aur LOSS hua: ${o.symbol} ${o.strike}${o.side}, entry ${o.entryPremium}, SL ${o.sl} (RR plan ${rr}), exit ${last} (${o.pnlPct}%), reason tha: "${o.reason}". Ek line me Hinglish lesson likho — ye galti kyu hui aur agli baar kya yaad rakhna hai.`;
+        const lr = await fetch('http://127.0.0.1:11434/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: process.env.OLLAMA_MODEL ?? 'qwen3:1.7b', prompt: '/no_think ' + lp, stream: false, options: { temperature: 0.3, num_predict: 120 } }) });
+        const lj = await lr.json().catch(() => ({}));
+        const lesson = String(lj.response ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim().slice(0, 200);
+        o.aiLesson = lesson || null;
+        const lFile = path.join(ROOT, 'server', 'data', 'paper-lessons.json');
+        let lj2 = { lessons: [] };
+        try { lj2 = JSON.parse(fs.readFileSync(lFile, 'utf8')); } catch { lj2 = { lessons: [] }; }
+        lj2.lessons.push({ ts: new Date().toISOString().slice(0, 16), symbol: o.symbol, pnlPct: o.pnlPct, entryReason: o.reason, lesson });
+        fs.writeFileSync(lFile, JSON.stringify(lj2, null, 1));
+        console.log(`  AI lesson: ${lesson.slice(0, 100)}`);
+      } catch (e) { console.log('lesson gen skip:', String(e).slice(0, 40)); }
+    }
+    console.log(`${o.symbol} ${o.strike}${o.side} entry ${o.entryPremium} → exit ${last} = ${o.result} (${o.pnlPct}%)${o.rMultiple != null ? ' | R ' + o.rMultiple : ''} | fund realized now ${fund.realized}`);
   } catch (e) { console.log(`${o.symbol}: ${String(e).slice(0, 60)}`); }
 }
 if (changed) fs.writeFileSync(PAPER, JSON.stringify(j, null, 1));
