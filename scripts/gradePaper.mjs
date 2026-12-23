@@ -47,7 +47,10 @@ for (const o of j.orders || []) {
       try {
         const env = Object.fromEntries(fs.readFileSync(path.join(ROOT, '.env'), 'utf8').split('\n').filter(l => l.includes('=') && !l.trim().startsWith('#')).map(l => { const i = l.indexOf('='); return [l.slice(0, i).trim(), l.slice(i + 1).trim().replace(/^"|"$/g, '')]; }));
         const rr = o.rr != null ? o.rr : '?';
-        const lp = `Tumne ye paper trade liya tha aur LOSS hua: ${o.symbol} ${o.strike}${o.side}, entry ${o.entryPremium}, SL ${o.sl} (RR plan ${rr}), exit ${last} (${o.pnlPct}%), reason tha: "${o.reason}". Ek line me Hinglish lesson likho — ye galti kyu hui aur agli baar kya yaad rakhna hai.`;
+        const lp = `POST-TRADE DEBRIEF — ye paper trade LOSS hua:
+PLAN: ${o.symbol} ${o.strike}${o.side} | entry ${o.entryPremium} | SL ${o.sl} | TGT ${o.tgt} | RR ${rr} | thesis: "${o.reason}" | invalidation: "${o.invalidation ?? 'n/a'}"
+OUTCOME: exit ${last} (${o.pnlPct}%) | entry-reason ke against kya hua wo khud analyze karo
+DEBRIEF karo: (1) plan vs outcome ka fark kya tha (2) entry ke waqt kya miss kiya (3) agli baar SAME setup me kya 1 cheez change karoge. Sab kuch milake sirf EK line Hinglish lesson do.`;
         const lr = await fetch('http://127.0.0.1:11434/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: process.env.OLLAMA_MODEL ?? 'qwen3:1.7b', prompt: '/no_think ' + lp, stream: false, options: { temperature: 0.3, num_predict: 120 } }) });
         const lj = await lr.json().catch(() => ({}));
         const lesson = String(lj.response ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim().slice(0, 200);

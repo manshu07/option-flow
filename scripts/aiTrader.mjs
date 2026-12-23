@@ -137,7 +137,8 @@ TOP LOSERS: ${JSON.stringify(movers.slice(-10).reverse())}
 PAPER FUND balance: Rs ${fund.balance.toLocaleString('en-IN')} (risk per trade: 2% = Rs ${Math.round(fund.balance * RISK_PCT / 100).toLocaleString('en-IN')})
 ${lessonsTxt}
 Tum ek cautious intraday options trader ho. Decide karo kaunse stock options paper-trade karne hain. Rules: max ${Math.max(0, 2 - openCount)} naye orders; sirf listed names; weak conviction = kam/empty orders. CE = stock upar, PE = niche. HAR order me SL aur TGT dono do — RISK:REWARD minimum 1:1 hona chahiye (target 1:2).
-Respond ONLY JSON: {"orders":[{"symbol":"X","side":"CE","strike":123.4,"entryPremium":45.6,"sl":38.2,"tgt":60.1,"confidence":0.5,"reason":"one line"}]}`;
+THESIS DISCIPLINE (har order ke liye): invalidation = wo level/situation jis par thesis khatam ho jata hai; counterCase = sabse bada risk/scenario jo tumhe galat sabit karega. Thesis clear nahi to order mat do.
+Respond ONLY JSON: {"orders":[{"symbol":"X","side":"CE","strike":123.4,"entryPremium":45.6,"sl":38.2,"tgt":60.1,"invalidation":"level/situation jis par thesis khatam","counterCase":"sabse bada risk scenario","confidence":0.5,"reason":"one line"}]}`;
   const raw = await ollama(prompt);
   const parsed = parseJSON(raw);
   if (!parsed?.orders?.length) { log('AI: no new entries'); return; }
@@ -162,7 +163,7 @@ Respond ONLY JSON: {"orders":[{"symbol":"X","side":"CE","strike":123.4,"entryPre
     if (capital > fund.balance) { qty = Math.max(1, Math.floor(fund.balance / entry)); capital = entry * qty; }
     if (qty < 1) { log(`${sym}: qty 0 — skip`); continue; }
     if (j.orders.some(x => x.date === todayKey() && x.symbol === sym && x.side === side)) continue;
-    j.orders.push({ ts: Date.now(), date: todayKey(), symbol: sym, side, strike, entryPremium: entry, sl, tgt, qty, capital, rr: Math.round(rr * 100) / 100, confidence: Number(o.confidence ?? 0.5), reason: String(o.reason ?? '').slice(0, 200), model: MODEL, graded: false });
+    j.orders.push({ ts: Date.now(), date: todayKey(), symbol: sym, side, strike, entryPremium: entry, sl, tgt, qty, capital, rr: Math.round(rr * 100) / 100, invalidation: String(o.invalidation ?? '').slice(0, 150), counterCase: String(o.counterCase ?? '').slice(0, 150), confidence: Number(o.confidence ?? 0.5), reason: String(o.reason ?? '').slice(0, 200), model: MODEL, graded: false });
     j.openCapital = (j.openCapital ?? 0) + capital;
     saveFund(j);
     log(`AI ENTRY: ${sym} ${strike}${side} @ ${entry} qty ${qty} | RR ${rr.toFixed(2)} | capital ${Math.round(capital).toLocaleString('en-IN')}`);
