@@ -11,20 +11,28 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 8790;
 
 function json(p) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; } }
-function data() {
+async function data() {
   const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
   const paper = json(path.join(ROOT, 'server', 'data', 'paper-trades.json')) || { orders: [] };
   const orders = (paper.orders || []).filter(o => o.date === today || o.graded);
   const logLines = (() => { try { return fs.readFileSync(path.join(ROOT, 'server', 'data', 'logs', 'aitrader.log'), 'utf8').split('\n').slice(-60).reverse(); } catch { return []; } })();
-  // live premiums per position
+  // live premiums per position (mcx-fut = board spot; options = per-strike store)
+  let boardSpots = {};
+  try {
+    const b = await (await fetch('http://127.0.0.1:8787/api/market', { signal: AbortSignal.timeout(5000) })).json();
+    for (const it of b.series || []) boardSpots[it.s] = it.sp;
+  } catch { /* board down */ }
   const positions = orders.map(o => {
     let live = null;
-    try {
-      const s = JSON.parse(fs.readFileSync(path.join(ROOT, 'server', 'data', 'dhan', o.date, 'premium-strikes', `${o.symbol}.json`), 'utf8'));
-      const e = s[String(o.strike)];
-      const curve = o.side === 'PE' ? e?.pe : e?.ce;
-      live = curve?.at(-1)?.close ?? null;
-    } catch { /* none */ }
+    if (o.kind === 'mcx-fut') live = boardSpots[o.symbol] ?? null;
+    else {
+      try {
+        const s = JSON.parse(fs.readFileSync(path.join(ROOT, 'server', 'data', 'dhan', o.date, 'premium-strikes', `${o.symbol}.json`), 'utf8'));
+        const e = s[String(o.strike)];
+        const curve = o.side === 'PE' ? e?.pe : e?.ce;
+        live = curve?.at(-1)?.close ?? null;
+      } catch { /* none */ }
+    }
     const exit = o.exitPremium ?? live;
     const pnlPct = (exit != null && o.entryPremium) ? Math.round((exit - o.entryPremium) / o.entryPremium * 1000) / 10 : null;
     return { ...o, live, exitPremium: exit, pnlPct };
@@ -105,7 +113,7 @@ load(); setInterval(load, 30000);
 const server = http.createServer(async (req, res) => {
   if (req.url === '/data') {
     const h = await healthAsync();
-    const d = data();
+    const d = await data();
     d.healthFeeds = h?.feed?.connections ?? null;
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(d));
