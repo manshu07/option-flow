@@ -100,7 +100,7 @@ async function load() {
     const pnl = o.pnlPct != null ? (o.pnlPct >= 0 ? '+' : '') + o.pnlPct + '%' : '—';
     const cls = o.pnlPct == null ? 'white' : (o.pnlPct >= 0 ? 'win' : 'loss');
     const state = o.exitPremium ? (o.result === 'win' ? '🏆 ' + o.result.toUpperCase() : '🛑 ' + o.result.toUpperCase()) : '⚡ OPEN';
-    return \`<tr><td>\${o.date}</td><td><b>\${o.symbol}</b></td><td>\${o.strike} \${o.side}</td><td>\${o.entryPremium}</td><td>\${o.exitPremium ?? o.live ?? '—'}</td><td class="\${cls}">\${pnl}</td><td>\${state}</td></tr>\`;
+    return \`<tr><td>\${o.date}</td><td><b>\${o.symbol}</b></td><td>\${o.strike != null ? o.strike : ''} \${o.side}</td><td>\${o.entryPremium}</td><td>\${o.exitPremium ?? o.live ?? '—'}</td><td class="\${cls}">\${pnl}</td><td>\${state}</td></tr>\`;
   }).join('') : '<tr><td colspan="7" style="color:#7d8590">AI ने आज trade नहीं किया — weak tape पर खुद skip किया</td></tr>';
   document.getElementById('log').innerHTML = (d.logLines || []).map(l => {
     const cls = l.includes('ENTRY') ? 'entry' : (l.includes('EXIT') ? 'exit' : (l.includes('HOLD') ? 'hold' : ''));
