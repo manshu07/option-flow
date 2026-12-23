@@ -33,9 +33,10 @@ async function data() {
         live = curve?.at(-1)?.close ?? null;
       } catch { /* none */ }
     }
+    const storedExit = o.exitPremium != null; // closed in the STORE = truly exited
     const exit = o.exitPremium ?? live;
     const pnlPct = (exit != null && o.entryPremium) ? Math.round((exit - o.entryPremium) / o.entryPremium * 1000) / 10 : null;
-    return { ...o, live, exitPremium: exit, pnlPct };
+    return { ...o, live, exitPremium: exit, pnlPct, state: storedExit && o.exitPremium != null ? 'closed' : 'open' };
   });
   let health = null;
   return { today, orders: positions, logLines, health };
@@ -92,7 +93,7 @@ async function load() {
     return;
   }
   const orders = d.orders || [];
-  const open = orders.filter(o => !o.exitPremium);
+  const open = orders.filter(o => o.state === 'open');
   const graded = orders.filter(o => o.graded);
   const wins = graded.filter(o => o.result === 'win').length;
   const netPnl = graded.reduce((a, o) => a + (o.pnlPct || 0), 0);
@@ -108,7 +109,7 @@ async function load() {
   document.getElementById('pos').innerHTML = orders.length ? orders.map(o => {
     const pnl = o.pnlPct != null ? (o.pnlPct >= 0 ? '+' : '') + o.pnlPct + '%' : '—';
     const cls = o.pnlPct == null ? 'white' : (o.pnlPct >= 0 ? 'win' : 'loss');
-    const state = o.exitPremium ? (o.result === 'win' ? '🏆 ' + o.result.toUpperCase() : '🛑 ' + o.result.toUpperCase()) : '⚡ OPEN';
+    const state = o.state === 'open' ? '⚡ OPEN' : (o.result === 'win' ? '🏆 ' + o.result.toUpperCase() : '🛑 ' + o.result.toUpperCase());
     return \`<tr><td>\${o.date}</td><td><b>\${o.symbol}</b></td><td>\${o.strike != null ? o.strike : ''} \${o.side}</td><td>\${o.entryPremium}</td><td>\${o.exitPremium ?? o.live ?? '—'}</td><td class="\${cls}">\${pnl}</td><td>\${state}</td></tr>\`;
   }).join('') : '<tr><td colspan="7" style="color:#7d8590">AI ने आज trade नहीं किया — weak tape पर खुद skip किया</td></tr>';
   document.getElementById('log').innerHTML = (d.logLines || []).map(l => {
