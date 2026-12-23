@@ -199,8 +199,13 @@ async function decideMcx(mkt, open) {
   }
   log(`mcx ctx: ${ctx.length} | levels ${levels.length} | mkt.series ${(mkt.series || []).length}`);
   if (!ctx.length) { log('mcx: no live quotes'); return; }
+  const skills = loadQwenSkills();
+  const entryChk = skills?.entry?.checklist ? '\nPRE-TRADE CHECKLIST (har decision pe follow karo):\n' + skills.entry.checklist.map(c => '- ' + c).join('\n') : '';
+  const manageChk = skills?.manage?.checklist ? '\nPOSITION MANAGEMENT (open positions ke liye):\n' + skills.manage.checklist.map(c => '- ' + c).join('\n') : '';
   const prompt = `MCX evening session (23:30 tak band hoga). Fresh breakout/breakdown levels aur live prices diye hain. Har commodity ke liye AI decide karo: LONG (up-break khelega), SHORT (down-break khelega), EXIT (position hai aur level toda), ya SKIP. Max 2 naye. Confident nahi to SKIP.
 LEVELS+LIVE: ${JSON.stringify(ctx)}
+${manageChk}
+${entryChk}
 Respond ONLY JSON: {"actions":[{"symbol":"GOLD","action":"LONG","reason":"one line"}]}`;
   const raw = await ollama(prompt);
   const parsed = parseJSON(raw);
