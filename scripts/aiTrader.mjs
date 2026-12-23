@@ -23,6 +23,7 @@ const RR_MIN = 1.0;                  // owner: minimum RR 1:1 (target 1:2)
 const rrOf = (entry, sl, tgt) => { const risk = Math.abs(entry - sl); return risk > 0 ? Math.abs(tgt - entry) / risk : 0; };
 function fundState() { const j = JSON.parse(fs.readFileSync(FUND, 'utf8')); j.balance = j.fund + (j.realized ?? 0) - (j.openCapital ?? 0); return j; }
 function saveFund(j) { j.balance = j.fund + (j.realized ?? 0) - (j.openCapital ?? 0); fs.writeFileSync(FUND, JSON.stringify(j, null, 1)); }
+function loadQwenSkills() { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'ai-skills', 'qwen-skills.json'), 'utf8')); } catch { return null; } }
 function loadLessons(n = 8) { try { const j = JSON.parse(fs.readFileSync(LESSONS, 'utf8')); return (j.lessons || []).slice(-n); } catch { return []; } }
 function addLesson(sym, pnlPct, reason, ctx) {
   let j = { lessons: [] };
@@ -102,6 +103,7 @@ async function decideExits(openPositions, mkt, vix) {
   const prompt = `Tumne ye intraday option positions (PAPER) liye the, ab live data dekh kar har position ke liye decide karo: HOLD ya EXIT (position me se nikal jao). Trend palat gaya ya premium wapas gir raha hai to EXIT karo; chhota pullback normal hai, HOLD karo.
 NIFTY abhi: ${nifty ? nifty.sp + ' (' + ((nifty.sp - nifty.pc) / nifty.pc * 100).toFixed(2) + '%)' : 'n/a'} | VIX: ${vix}
 POSITIONS: ${JSON.stringify(ctx)}
+POSITION MANAGEMENT: original thesis se compare karo (thesis sahi hai ya toot gaya?); chhota pullback normal = HOLD; profit protect karna bhi decision hai.
 Respond ONLY JSON: {"actions":[{"symbol":"X","action":"HOLD"|"EXIT","reason":"one line"}]}`;
   const raw = await ollama(prompt);
   const parsed = parseJSON(raw);
@@ -130,12 +132,17 @@ async function decideEntry(mkt, vix, openCount) {
   const fund = fundState();
   const lessons = loadLessons();
   const lessonsTxt = lessons.length ? '\nAPNI BHUL SE SIKHO — pichhli galtiyan (dobara mat karna):\n' + lessons.map(l => `- ${l.symbol} (${l.pnlPct}%): ${l.lesson}`).join('\n') : '';
+  const skills = loadQwenSkills();
+  const checklistTxt = skills?.entry?.checklist ? '\nPRE-TRADE CHECKLIST (har order pe ye follow karo):\n' + skills.entry.checklist.map(c => '- ' + c).join('\n') : '';
+  const openDirs = open.map(o => o.side + ':' + o.symbol).join(', ') || 'none';
   const prompt = `Aaj ka Indian market data (intraday):
 NIFTY: ${nifty ? nifty.sp + ' (' + ((nifty.sp - nifty.pc) / nifty.pc * 100).toFixed(2) + '%)' : 'n/a'} | VIX: ${vix}
 TOP GAINERS: ${JSON.stringify(movers.slice(0, 10))}
 TOP LOSERS: ${JSON.stringify(movers.slice(-10).reverse())}
 PAPER FUND balance: Rs ${fund.balance.toLocaleString('en-IN')} (risk per trade: 2% = Rs ${Math.round(fund.balance * RISK_PCT / 100).toLocaleString('en-IN')})
+OPEN POSITIONS: ${openDirs} — CONCENTRATION RULE: same side me doosri position NAHI (double risk), total max 2
 ${lessonsTxt}
+${checklistTxt}
 Tum ek cautious intraday options trader ho. Decide karo kaunse stock options paper-trade karne hain. Rules: max ${Math.max(0, 2 - openCount)} naye orders; sirf listed names; weak conviction = kam/empty orders. CE = stock upar, PE = niche. HAR order me SL aur TGT dono do — RISK:REWARD minimum 1:1 hona chahiye (target 1:2).
 THESIS DISCIPLINE (har order ke liye): invalidation = wo level/situation jis par thesis khatam ho jata hai; counterCase = sabse bada risk/scenario jo tumhe galat sabit karega. Thesis clear nahi to order mat do.
 Respond ONLY JSON: {"orders":[{"symbol":"X","side":"CE","strike":123.4,"entryPremium":45.6,"sl":38.2,"tgt":60.1,"invalidation":"level/situation jis par thesis khatam","counterCase":"sabse bada risk scenario","confidence":0.5,"reason":"one line"}]}`;
@@ -163,6 +170,10 @@ Respond ONLY JSON: {"orders":[{"symbol":"X","side":"CE","strike":123.4,"entryPre
     if (capital > fund.balance) { qty = Math.max(1, Math.floor(fund.balance / entry)); capital = entry * qty; }
     if (qty < 1) { log(`${sym}: qty 0 — skip`); continue; }
     if (j.orders.some(x => x.date === todayKey() && x.symbol === sym && x.side === side)) continue;
+    const sameSideOpen = j.orders.filter(x => x.date === todayKey() && !x.exitPremium && x.side === side).length;
+    if (sameSideOpen >= 1) { log(`${sym}: CONCENTRATION — ${side} side me already position hai, skip`); continue; }
+    const totalOpen = j.orders.filter(x => x.date === todayKey() && !x.exitPremium).length;
+    if (totalOpen >= 2) { log(`${sym}: CONCENTRATION — total 2 positions already, skip`); continue; }
     j.orders.push({ ts: Date.now(), date: todayKey(), symbol: sym, side, strike, entryPremium: entry, sl, tgt, qty, capital, rr: Math.round(rr * 100) / 100, invalidation: String(o.invalidation ?? '').slice(0, 150), counterCase: String(o.counterCase ?? '').slice(0, 150), confidence: Number(o.confidence ?? 0.5), reason: String(o.reason ?? '').slice(0, 200), model: MODEL, graded: false });
     j.openCapital = (j.openCapital ?? 0) + capital;
     saveFund(j);

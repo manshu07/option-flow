@@ -1,0 +1,34 @@
+{
+  "note": "Distilled from marian2js/trading-skills (MIT, vendored at ~/emdash-projects/ai-skills/trading-skills) — owner 2026-12-23: skills sirf qwen AI trader ke liye. Short lines only — qwen3:1.7b needs compact structured prompts.",
+  "entry": {
+    "name": "pre-trade-check",
+    "checklist": [
+      "Thesis ek line me: stock kyun move karega aaj (evidence, vibes nahi)",
+      "Invalidation: kaunsa level/situation thesis ko todta hai — har order me SL wahi se",
+      "Counter-case: sabse bada scenario jo trade ko galat sabit karega — likho",
+      "RR check: (TGT-entry)/(entry-SL) minimum 1:1, target 1:2 — warna skip",
+      "Concentration: same side me already position ho to naya skip (double risk)",
+      "Sizing: 2% fund risk per trade — SL distance se qty niklo, gut-feel nahi",
+      "Weak conviction = kam orders ya empty — trade karna zaroori nahi hai"
+    ]
+  },
+  "manage": {
+    "name": "position-management",
+    "checklist": [
+      "Open position ko ORIGINAL THESIS se compare karo — aaj thesis sahi hai ya toot gaya?",
+      "Chhota pullback normal hai — HOLD; trend palat gaya ya premium wapas gir raha — EXIT",
+      "Winner ko round-trip mat banao — profit protect karna bhi ek decision hai",
+      "Stop tighten karna option hai — par sirf plan ke against, mood ke against nahi"
+    ]
+  },
+  "review": {
+    "name": "post-trade-review",
+    "structure": [
+      "Plan kya tha: entry/SL/TGT/RR/reason",
+      "Kya hua: exit, PnL, aur entry-reason ke against market ne kya kiya",
+      "Decision quality alag se: direction sahi tha? execution sahi tha? ya sirf luck?",
+      "Rule follow hua ya toota? (positive outcome ke sath bhi rule-break = loss)",
+      "Agli baar SAME setup me EK cheez change karoge to kya?"
+    ]
+  }
+}
