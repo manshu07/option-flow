@@ -118,7 +118,7 @@ async function handle(msg) {
   if (method === 'tools/call') {
     try {
       const r = await callTool(params.name, params.arguments ?? {});
-      return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(r).slice(0, 60000) }] } };
+      return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(r) }] } };
     } catch (e) {
       return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: 'error: ' + String(e).slice(0, 200) }], isError: true } };
     }

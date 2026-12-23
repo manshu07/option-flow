@@ -63,12 +63,13 @@ function callTool(name, args = {}) {
 const text = r => { try { return JSON.parse(r.content[0].text); } catch { return null; } };
 
 async function ollama(prompt) {
-  const r = await fetch('http://127.0.0.1:11434/api/generate', {
+  // /api/chat + think:false — proven path (generate+/no_think returned empty on big prompts)
+  const r = await fetch('http://127.0.0.1:11434/api/chat', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: MODEL, prompt: '/no_think ' + prompt, stream: false, options: { temperature: 0.2, num_predict: 400 } }),
+    body: JSON.stringify({ model: MODEL, messages: [{ role: 'user', content: prompt }], stream: false, think: false, options: { temperature: 0.2, num_predict: 400 } }),
   });
   const j = await r.json().catch(() => ({}));
-  return String(j.response ?? '');
+  return String(j.message?.content ?? '');
 }
 function parseJSON(raw) {
   const m = raw.match(/\{[\s\S]*\}/);
@@ -169,18 +170,66 @@ Respond ONLY JSON: {"orders":[{"symbol":"X","side":"CE","strike":123.4,"entryPre
   savePaper(j);
 }
 
+
+// MCX evening session (owner 2026-12-23 "abhi kro MCX me continue"): the AI
+// trades majors' DIRECTION (LONG/SHORT) as paper futures positions — entry at
+// live board price, SL = structure breakdown, TGT = structure breakout.
+async function decideMcx(mkt, open) {
+  let levels = [];
+  try { levels = JSON.parse(fs.readFileSync(path.join(ROOT, 'server', 'data', 'mcx-levels.json'), 'utf8')); } catch { log('mcx: levels missing'); return; }
+  const ctx = [];
+  for (const l of levels) {
+    const it = (mkt.series || []).find(x => x.s === l.symbol);
+    const sp = it ? Number(it.sp) : null;
+    if (!sp) continue;
+    const pos = open.find(o => o.symbol === l.symbol);
+    ctx.push({ symbol: l.symbol, live: sp, upBreak: levels.find(x => x.symbol === l.symbol && x.dir === 'up')?.price, downBreak: levels.find(x => x.symbol === l.symbol && x.dir === 'down')?.price, position: pos ? { entry: pos.entryPremium, pnlPct: sp && pos.entryPremium ? ((sp - pos.entryPremium) / pos.entryPremium * 100).toFixed(1) + '%' : '?' } : 'none' });
+  }
+  log(`mcx ctx: ${ctx.length} | levels ${levels.length} | mkt.series ${(mkt.series || []).length}`);
+  if (!ctx.length) { log('mcx: no live quotes'); return; }
+  const prompt = `MCX evening session (23:30 tak band hoga). Fresh breakout/breakdown levels aur live prices diye hain. Har commodity ke liye AI decide karo: LONG (up-break khelega), SHORT (down-break khelega), EXIT (position hai aur level toda), ya SKIP. Max 2 naye. Confident nahi to SKIP.
+LEVELS+LIVE: ${JSON.stringify(ctx)}
+Respond ONLY JSON: {"actions":[{"symbol":"GOLD","action":"LONG","reason":"one line"}]}`;
+  const raw = await ollama(prompt);
+  const parsed = parseJSON(raw);
+  if (!parsed?.actions?.length) { log('mcx: AI unparseable/skip'); return; }
+  const j = loadPaper();
+  for (const a of parsed.actions.slice(0, 4)) {
+    const sym = String(a.symbol ?? '').toUpperCase();
+    const act = String(a.action ?? '').toUpperCase();
+    const it = (mkt.series || []).find(x => x.s === sym);
+    const sp = it ? Number(it.sp) : null;
+    const lvl = levels.filter(x => x.symbol === sym);
+    if (!sp || !lvl.length) continue;
+    const existing = j.orders.find(o => o.kind === 'mcx-fut' && o.date === todayKey() && o.symbol === sym && !o.exitPremium);
+    if (act === 'EXIT' && existing) {
+      existing.exitPremium = sp;
+      log(`MCX EXIT: ${sym} @ ${sp} (entry ${existing.entryPremium})`);
+      continue;
+    }
+    if ((act === 'LONG' || act === 'SHORT') && !existing) {
+      const upL = lvl.find(x => x.dir === 'up')?.price, dnL = lvl.find(x => x.dir === 'down')?.price;
+      const side = act; // LONG = up-break bet (sl below), SHORT = down-break bet (sl above)
+      j.orders.push({ ts: Date.now(), date: todayKey(), kind: 'mcx-fut', symbol: sym, side, strike: null, entryPremium: sp, sl: side === 'LONG' ? dnL : upL, tgt: side === 'LONG' ? upL : dnL, qty: 1, reason: String(a.reason ?? '').slice(0, 150), model: MODEL, graded: false });
+      log(`MCX ${act}: ${sym} @ ${sp} (sl ${side === 'LONG' ? dnL : upL}, tgt ${side === 'LONG' ? upL : dnL})`);
+    }
+  }
+  savePaper(j);
+}
 (async () => {
   log(`aiTrader CONTINUOUS start — model ${MODEL}`);
   if (process.env.AITRADER_SINGLE === '1') {
     const mkt = text(await callTool('get_market')) || {};
     const pulse = text(await callTool('get_pulse')) || {};
-    await decideEntry(mkt, pulse?.vix?.value ?? null, 0);
+    const nowMins = istNow();
+    if (nowMins > 925) await decideMcx(mkt, []);
+    else await decideEntry(mkt, pulse?.vix?.value ?? null, 0);
     log('single tick done'); mcp.kill(); process.exit(0);
   }
   let n = 0;
   while (true) {
     const mins = istNow();
-    if (mins > 925) { log('market window over — final mark + exit'); break; }
+    if (mins > 1395) { log('MCX window over — final MTM + exit'); break; }
     if (mins < 555) { log('pre-open — waiting'); await new Promise(r => setTimeout(r, 60_000)); continue; }
     try {
       const mkt = text(await callTool('get_market')) || {};
@@ -188,15 +237,22 @@ Respond ONLY JSON: {"orders":[{"symbol":"X","side":"CE","strike":123.4,"entryPre
       const vix = pulse?.vix?.value ?? null;
       const j = loadPaper();
       const open = j.orders.filter(o => o.date === todayKey() && !o.graded && !o.exitPremium);
-      await decideExits(open.map(o => ({ ...o })), mkt, vix);
-      await decideEntry(mkt, vix, open.length);
+      const mode = mins > 925 ? 'MCX' : 'NSE';
+      log(`tick ${n} mode ${mode} | open ${open.length}`);
+      if (mode === 'MCX') await decideMcx(mkt, open);
+      else {
+        await decideExits(open.map(o => ({ ...o })), mkt, vix);
+        await decideEntry(mkt, vix, open.length);
+      }
     } catch (e) { log('loop error ' + String(e).slice(0, 100)); }
     await new Promise(r => setTimeout(r, 60_000));
   }
   const j = loadPaper();
+  const mkt = text(await callTool('get_market')) || {};
   for (const o of j.orders) {
     if (o.date === todayKey() && !o.graded && !o.exitPremium) {
-      const live = livePremium(o.symbol, o.strike, o.side);
+      const sp = o.kind === 'mcx-fut' ? Number(((mkt.series || []).find(x => x.s === o.symbol) || {}).sp) : null;
+      const live = o.kind === 'mcx-fut' ? (Number.isFinite(sp) ? sp : null) : livePremium(o.symbol, o.strike, o.side);
       if (live != null) { o.exitPremium = live; log(`MTM close ${o.symbol} @ ${live}`); }
     }
   }
