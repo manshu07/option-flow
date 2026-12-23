@@ -37,7 +37,7 @@ function fillLesson(idx, lesson) {
 }
 const log = m => fs.appendFileSync(LOG, `[${new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(11, 19)} IST] ${m}\n`);
 
-const mcp = spawn('node', [path.join(ROOT, 'scripts', 'mcpServer.mjs')], { cwd: ROOT });
+const mcp = spawn(process.execPath, [path.join(ROOT, 'scripts', 'mcpServer.mjs')], { cwd: ROOT }); // bare 'node' ENOENT in launchd env (crashed the daemon 18:38 Dec 23)
 let rpcId = 0;
 const pending = new Map();
 let buf = '';
