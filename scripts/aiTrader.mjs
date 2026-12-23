@@ -45,7 +45,7 @@ const text = r => { try { return JSON.parse(r.content[0].text); } catch { return
 async function ollama(prompt) {
   const r = await fetch('http://127.0.0.1:11434/api/generate', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: MODEL, prompt, stream: false, format: 'json', options: { temperature: 0.2, num_predict: 300 } }),
+    body: JSON.stringify({ model: MODEL, prompt: '/no_think ' + prompt, stream: false, options: { temperature: 0.2, num_predict: 500 } }),
   });
   const j = await r.json().catch(() => ({}));
   return String(j.response ?? '');
@@ -58,40 +58,57 @@ function parseOrders(raw) {
 
 async function tick(n) {
   log(`--- tick ${n} ---`);
-  const candRes = text(await callTool('get_candidates'));
-  const cands = (candRes && candRes.candidates) || [];
-  if (!cands.length) { log('no candidates — skip'); return; }
-  const compact = cands.map(c => ({ symbol: c.symbol, side: c.side, oiConviction: c.oiConviction, fourRead: c.fourRead }));
-  const prompt = `You are a cautious intraday options trader on Indian index/stock options. Given candidates (already filtered by OI-conviction scanners) and a four-read VWAP verdict per candidate, decide which (if any) to PAPER-trade today. Rules: max 2 orders total; only CE for bullish, PE for bearish; if a four-read verdict is 'mixed' or 'chop-wait', SKIP that candidate; if unsure, return empty orders. Respond ONLY with JSON: {"orders":[{"symbol":"X","side":"CE","confidence":0.0-1.0,"reason":"one line"}]}\nCANDIDATES: ${JSON.stringify(compact)}\nVIX: ${candRes.vix}`;
+  // RAW-DATA MODE (owner 2026-12-23 "wo khud decision le based data, hum sirf data provide krege"):
+  // no gated candidates — give the model today's market data and let it decide freely.
+  const mkt = text(await callTool('get_market')) || {};
+  if (mkt.error) { log('market API fail — skip'); return; }
+  const sers = mkt.series || [];
+  const idx = {};
+  for (const sym of ['NIFTY', 'BANKNIFTY', 'SENSEX']) {
+    const it = sers.find(x => x.s === sym);
+    if (it && it.sp && it.pc) idx[sym] = `${it.sp} (${((it.sp - it.pc) / it.pc * 100).toFixed(2)}%)`;
+  }
+  const movers = sers.filter(x => x.sp && x.pc && x.sp > 0)
+    .map(x => ({ symbol: x.s, chgPct: +((x.sp - x.pc) / x.pc * 100).toFixed(2) }))
+    .filter(x => Math.abs(x.chgPct) >= 0.8)
+    .sort((a, b) => b.chgPct - a.chgPct);
+  const ups = movers.slice(0, 10), downs = movers.slice(-10).reverse();
+  const pulse = text(await callTool('get_pulse')) || {};
+  const vix = (pulse && pulse.vix) ? pulse.vix.value : null;
+  const prompt = `Aaj ka Indian market data (intraday):
+INDIA VIX: ${vix}
+NIFTY: ${idx.NIFTY ?? 'n/a'} | BANKNIFTY: ${idx.BANKNIFTY ?? 'n/a'} | SENSEX: ${idx.SENSEX ?? 'n/a'}
+TOP GAINERS: ${JSON.stringify(ups)}
+TOP LOSERS: ${JSON.stringify(downs)}
+
+Tum ek cautious intraday options trader ho. Ye data dekh kar decide karo kaunse stock options (CE bullish pe, PE bearish pe) paper-trade karne hain. Rules: max 3 orders; sirf listed names me se; weak conviction ho to kam orders ya empty; CE = stock upar jayega, PE = niche jayega. Chanda nahi lagana ho to orders empty do.
+Respond ONLY with JSON: {"orders":[{"symbol":"X","side":"CE","strike":123.4,"confidence":0.5,"reason":"one line"}]}
+"strike" = jis stock ka option lena ho uski current price ke closest rounded number.`;
   const raw = await ollama(prompt);
   const parsed = parseOrders(raw);
-  if (!parsed || !Array.isArray(parsed.orders)) { log(`qwen response unparseable — skip (${raw.slice(0, 80)})`); return; }
-  const orders = parsed.orders.slice(0, 2);
-  if (!orders.length) { log('qwen: no orders (skip day)'); return; }
+  if (!parsed || !Array.isArray(parsed.orders)) { log(`qwen unparseable — skip (${raw.slice(0, 80)})`); return; }
+  const orders = parsed.orders.slice(0, 3);
+  if (!orders.length) { log('qwen: no orders today'); return; }
   for (const o of orders) {
-    const base = cands.find(c => c.symbol === o.symbol);
-    if (!base) { log(`${o.symbol}: candidate se match nahi hua — skip`); continue; }
-    // CODE-ENFORCED four-read gate (owner rule — the 1.7b model ignores 'skip mixed'):
-    // CE only on trend-supported, PE only on down-supported. Everything else skips.
-    const wantCE = String(o.side).toUpperCase() === 'CE';
-    const okRead = wantCE ? base.fourRead === 'trend-supported' : base.fourRead === 'down-supported';
-    if (!okRead) { log(`${o.symbol}: fourRead '${base.fourRead}' vs ${wantCE ? 'CE' : 'PE'} — GATE SKIP`); continue; }
-    const side = String(o.side ?? base.side).toUpperCase() === 'PE' ? 'PE' : 'CE';
-    let entryPremium = null;
+    const sym = String(o.symbol ?? '').toUpperCase();
+    const side = String(o.side ?? '').toUpperCase() === 'PE' ? 'PE' : 'CE';
+    let strike = Number(o.strike);
+    let entryPremium = Number(o.entryPremium ?? 0) || null;
+    // resolve to a REAL listed strike + live captured premium
     try {
-      const pr = text(await callTool('get_option_premium', { underlying: base.symbol, side }));
-      const atmStrike = pr.strike;
-      const curve = side === 'PE' ? pr.pe : pr.ce;
-      entryPremium = curve?.at(-1)?.close ?? null;
-      await callTool('place_paper_order', { symbol: base.symbol, side, strike: atmStrike, entryPremium, confidence: Number(o.confidence ?? 0.5), reason: String(o.reason ?? '').slice(0, 200), model: MODEL });
-      log(`PAPER ORDER: ${base.symbol} ${atmStrike}${side} @ ${entryPremium} (${String(o.reason ?? '').slice(0, 60)})`);
-    } catch (e) { log(`${o.symbol}: order error ${String(e).slice(0, 60)}`); }
+      const pr = text(await callTool('get_option_premium', { underlying: sym, side }));
+      if (pr && pr.strike) { strike = pr.strike; entryPremium = (side === 'PE' ? pr.pe : pr.ce)?.at(-1)?.close ?? entryPremium; }
+    } catch { /* keep model values */ }
+    if (!strike || !entryPremium) { log(`${sym}: strike/premium resolve fail — skip`); continue; }
+    await callTool('place_paper_order', { symbol: sym, side, strike, entryPremium, confidence: Number(o.confidence ?? 0.5), reason: String(o.reason ?? 'AI raw-data decision').slice(0, 200), model: MODEL });
+    log(`PAPER ORDER: ${sym} ${strike}${side} @ ${entryPremium} (conf ${o.confidence ?? '?'})`);
   }
 }
 
 (async () => {
   log(`aiTrader start — model ${MODEL}`);
   let n = 0;
+  if (process.env.AITRADER_SINGLE === '1') { try { await tick(++n); } catch (e) { log('tick error ' + String(e).slice(0, 100)); } log('single tick done'); mcp.kill(); process.exit(0); }
   while (true) {
     const ist = new Date(Date.now() + 5.5 * 3600_000);
     const mins = ist.getUTCHours() * 60 + ist.getUTCMinutes();
