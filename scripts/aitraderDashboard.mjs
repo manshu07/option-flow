@@ -81,7 +81,16 @@ const HTML = `<!doctype html>
 <div class="log" id="log"></div>
 <script>
 async function load() {
-  const d = await (await fetch('/data')).json();
+  let d;
+  try {
+    const r = await fetch('/data');
+    const t = await r.text();
+    d = JSON.parse(t);
+    document.getElementById('log').innerHTML = '<div style="color:#58a6ff">/data ' + r.status + ' len ' + t.length + ' | orders ' + (d.orders||[]).length + '</div>' + document.getElementById('log').innerHTML;
+  } catch (e) {
+    document.getElementById('log').innerHTML = '<div style="color:red">LOAD ERROR: ' + String(e).slice(0, 200) + '</div>';
+    return;
+  }
   const orders = d.orders || [];
   const open = orders.filter(o => !o.exitPremium);
   const graded = orders.filter(o => o.graded);
