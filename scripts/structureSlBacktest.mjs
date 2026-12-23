@@ -10,7 +10,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 
 const IST = 19_800_000;
-const BUFFER = 2;
+const PCT = 1; // owner spec 2026-12-23: PDL-1% / PDH+1%
 
 function loadDate(date) {
   const rawDir = `server/data/dhan/${date}`;
@@ -85,7 +85,7 @@ for (const [date, dayCards] of byDate) {
     if (idx < 0) continue;
     const entry = path[idx].sp;
     const dir = /PE|bear/i.test(String(c.type ?? '') + String(c.direction ?? c.bias ?? '')) ? 'bear' : 'bull';
-    const stop = dir === 'bull' ? prev.low - BUFFER : prev.high + BUFFER;
+    const stop = dir === 'bull' ? prev.low * (1 - PCT/100) : prev.high * (1 + PCT/100);
     const risk = Math.abs(entry - stop);
     if (!Number.isFinite(risk) || risk <= 0.5) continue;
     const tgt = dir === 'bull' ? entry + 2 * risk : entry - 2 * risk;
@@ -111,7 +111,7 @@ for (const [date, dayCards] of byDate) {
 }
 
 const pct = (a, b) => `${a}${b ? ` (${(100 * a / b).toFixed(0)}%)` : ''}`;
-console.log(`STRUCTURE SL (PDH/PDL±${BUFFER}, 5-min close, TGT=2R, underlying R)`);
+console.log(`STRUCTURE SL PCT-variant (PDL-1%/PDH+1%, 5-min close, TGT=2R, underlying R)`);
 console.log(`  cards ${results.struct.n} | SL ${pct(results.struct.sl, results.struct.n)} | TGT ${pct(results.struct.tgt, results.struct.n)} | net ${results.struct.R.toFixed(1)}R (${(results.struct.R / Math.max(1, results.struct.n)).toFixed(2)}R/card)`);
 console.log(`ACTUAL stored outcomes (fib basis, premium R) on same cohort`);
 console.log(`  resolved ${results.actual.n} | SL ${pct(results.actual.sl, results.actual.n)} | TGT ${pct(results.actual.tgt, results.actual.n)} | net ${results.actual.R.toFixed(1)}R (${(results.actual.R / Math.max(1, results.actual.n)).toFixed(2)}R/card)`);
