@@ -15,15 +15,15 @@ inNSE=$(( MIN >= 555 && MIN <= 930 ))
 inMCX=$(( MIN >= 540 && MIN <= 1405 ))
 if [ $inNSE -eq 0 ] && [ $inMCX -eq 0 ]; then exit 0; fi
 
-H=$(curl -s --max-time 15 "http://127.0.0.1:8787/api/health" 2>/dev/null)
-OPEN=$(echo "$H" | python3 -c "
-import json,sys
-try: print(json.load(sys.stdin)['feed']['connections'])
-except: print(0)" 2>/dev/null)
-FLOWING=$(echo "$H" | python3 -c "
-import json,sys
-try: print('true' if json.load(sys.stdin)['feed'].get('flowing') else 'false')
-except: print('false')" 2>/dev/null)
+curl -s --max-time 15 "http://127.0.0.1:8787/api/health" -o /tmp/feedwatchdog-health.json 2>/dev/null
+OPEN=$(python3 -c "
+import json
+try: print(json.load(open('/tmp/feedwatchdog-health.json'))['feed']['connections'])
+except Exception: print(0)")
+FLOWING=$(python3 -c "
+import json
+try: print('true' if json.load(open('/tmp/feedwatchdog-health.json'))['feed'].get('flowing') else 'false')
+except Exception: print('false')")
 
 if [ "$OPEN" -ge 3 ] && [ "$FLOWING" = "true" ]; then
   # healthy — streak file hatao
