@@ -160,12 +160,14 @@ NOTE: upar ka example SIRF FORMAT ke liye hai — values REAL candidates se bhar
     const spot = Number((mkt.series.find(it => it.s === sym) || {}).sp);
     if (!spot) continue;
     let strike = Number(o.strike) || Math.round(spot / 10) * 10;
-    // snap to a REAL captured strike — model-echoed values never trusted
+    // snap to a REAL captured strike — model-echoed values NEVER trusted
+    let snapped = false;
     try {
       const ps = JSON.parse(fs.readFileSync(path.join(ROOT, 'server/data/dhan', todayKey(), 'premium-strikes', `${sym}.json`), 'utf8'));
       const near = Object.keys(ps).map(Number).filter(k => Math.abs(k - strike) <= Math.max(20, strike * 0.03));
-      if (near.length) strike = near.sort((a, b) => Math.abs(a - strike) - Math.abs(b - strike))[0];
+      if (near.length) { strike = near.sort((a, b) => Math.abs(a - strike) - Math.abs(b - strike))[0]; snapped = true; }
     } catch { /* keep model strike */ }
+    if (!snapped) { log(`${sym}: strike ${strike} captured strikes me nahi hai — example-echo REJECT`); continue; }
     const live = livePremium(sym, strike, side);
     const entry = live ?? (Number(o.entryPremium) || null);
     const sl = Number(o.sl) || null;
@@ -177,6 +179,7 @@ NOTE: upar ka example SIRF FORMAT ke liye hai — values REAL candidates se bhar
     const slPct = riskPts / entry * 100;
     const riskAmt = fund.balance * (RISK_PCT / 100);
     let qty = slPct > 0 ? Math.floor(riskAmt / (entry * slPct / 100)) : 0;
+    if (!Number.isFinite(qty) || qty < 1) { log(`${sym}: qty invalid (${qty}) — skip`); continue; }
     let capital = entry * qty;
     if (capital > fund.balance) { qty = Math.max(1, Math.floor(fund.balance / entry)); capital = entry * qty; }
     if (qty < 1) { log(`${sym}: qty 0 — skip`); continue; }
