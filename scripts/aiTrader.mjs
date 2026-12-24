@@ -134,7 +134,8 @@ async function decideEntry(mkt, vix, openCount) {
   const lessonsTxt = lessons.length ? '\nAPNI BHUL SE SIKHO — pichhli galtiyan (dobara mat karna):\n' + lessons.map(l => `- ${l.symbol} (${l.pnlPct}%): ${l.lesson}`).join('\n') : '';
   const skills = loadQwenSkills();
   const checklistTxt = skills?.entry?.checklist ? '\nPRE-TRADE CHECKLIST (har order pe ye follow karo):\n' + skills.entry.checklist.map(c => '- ' + c).join('\n') : '';
-  const openDirs = open.map(o => o.side + ':' + o.symbol).join(', ') || 'none';
+  const openNow = loadPaper().orders.filter(o => o.date === todayKey() && !o.exitPremium);
+  const openDirs = openNow.map(o => o.side + ':' + o.symbol).join(', ') || 'none';
   const prompt = `Aaj ka Indian market data (intraday):
 NIFTY: ${nifty ? nifty.sp + ' (' + ((nifty.sp - nifty.pc) / nifty.pc * 100).toFixed(2) + '%)' : 'n/a'} | VIX: ${vix}
 TOP GAINERS: ${JSON.stringify(movers.slice(0, 10))}
@@ -145,18 +146,28 @@ ${lessonsTxt}
 ${checklistTxt}
 Tum ek cautious intraday options trader ho. Decide karo kaunse stock options paper-trade karne hain. Rules: max ${Math.max(0, 2 - openCount)} naye orders; sirf listed names; weak conviction = kam/empty orders. CE = stock upar, PE = niche. HAR order me SL aur TGT dono do — RISK:REWARD minimum 1:1 hona chahiye (target 1:2).
 THESIS DISCIPLINE (har order ke liye): invalidation = wo level/situation jis par thesis khatam ho jata hai; counterCase = sabse bada risk/scenario jo tumhe galat sabit karega. Thesis clear nahi to order mat do.
-Respond ONLY JSON: {"orders":[{"symbol":"X","side":"CE","strike":123.4,"entryPremium":45.6,"sl":38.2,"tgt":60.1,"invalidation":"level/situation jis par thesis khatam","counterCase":"sabse bada risk scenario","confidence":0.5,"reason":"one line"}]}`;
+Respond ONLY JSON: {"orders":[{"symbol":"X","side":"CE","strike":123.4,"entryPremium":45.6,"sl":38.2,"tgt":60.1,"invalidation":"level jis par thesis khatam","counterCase":"sabse bada risk","confidence":0.5,"reason":"one line"}]}
+NOTE: upar ka example SIRF FORMAT ke liye hai — values REAL candidates se bharna (diye gaye symbols me se), example ki values copy NAHI karna.`;
   const raw = await ollama(prompt);
   const parsed = parseJSON(raw);
   if (!parsed?.orders?.length) { log('AI: no new entries'); return; }
   const j = loadPaper();
   for (const o of parsed.orders.slice(0, Math.max(0, 2 - openCount))) {
     const sym = String(o.symbol ?? '').toUpperCase();
+    // allowed-symbol gate: sirf wahi symbols jo humne de diye the (movers) — example-echo block
+    if (!(mkt.series || []).some(it => it.s === sym && it.sp > 0)) { log(`${sym}: humne ye symbol data me nahi diya — example-echo REJECT`); continue; }
     const side = String(o.side ?? '').toUpperCase() === 'PE' ? 'PE' : 'CE';
     const spot = Number((mkt.series.find(it => it.s === sym) || {}).sp);
     if (!spot) continue;
-    const strike = Number(o.strike) || Math.round(spot / 10) * 10;
-    const entry = Number(o.entryPremium) || null;
+    let strike = Number(o.strike) || Math.round(spot / 10) * 10;
+    // snap to a REAL captured strike — model-echoed values never trusted
+    try {
+      const ps = JSON.parse(fs.readFileSync(path.join(ROOT, 'server/data/dhan', todayKey(), 'premium-strikes', `${sym}.json`), 'utf8'));
+      const near = Object.keys(ps).map(Number).filter(k => Math.abs(k - strike) <= Math.max(20, strike * 0.03));
+      if (near.length) strike = near.sort((a, b) => Math.abs(a - strike) - Math.abs(b - strike))[0];
+    } catch { /* keep model strike */ }
+    const live = livePremium(sym, strike, side);
+    const entry = live ?? (Number(o.entryPremium) || null);
     const sl = Number(o.sl) || null;
     const tgt = Number(o.tgt) || null;
     if (!entry || !sl || !tgt) { log(`${sym}: entry/sl/tgt missing — RR nahi ban sakta, skip`); continue; }
