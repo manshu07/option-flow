@@ -254,7 +254,10 @@ Respond ONLY JSON: {"actions":[{"symbol":"GOLD","action":"LONG","reason":"one li
       const vix = pulse?.vix?.value ?? null;
       const j = loadPaper();
       const open = j.orders.filter(o => o.date === todayKey() && !o.graded && !o.exitPremium);
-      const mode = mins > 925 ? 'MCX' : 'NSE';
+      // MCX AI trading DISABLED (owner 2026-12-24: MCX revert pehle jaisa) —
+      // NSE-only decisions; decideMcx function retained for future re-enable
+      // via env AITRADER_MCX=on.
+      const mode = (mins > 925 && process.env.AITRADER_MCX === 'on') ? 'MCX' : 'NSE';
       log(`tick ${n} mode ${mode} | open ${open.length}`);
       if (mode === 'MCX') await decideMcx(mkt, open);
       else {
