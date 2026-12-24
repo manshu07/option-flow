@@ -117,7 +117,7 @@ describe('ObservationsPage cards and table', () => {
     expect(container.textContent).not.toContain('Γ regime');
     expect(container.textContent?.toLowerCase()).not.toContain('gamma');
     expect(screen.queryByText(/1003\.2999877929688/)).not.toBeInTheDocument();
-    expect(container.querySelector('.observations__status')).toHaveTextContent('0 today · 1 saved history');
+    expect(container.querySelector('.observations__status')).toHaveTextContent('1 ACTIVE cards · 0 aaj ke');
     expect(screen.getByText('Post-call verification').parentElement).toHaveTextContent('Recorded journal status: —');
     expect(screen.getByText('Post-call evidence unavailable; no sampled verification is attached.')).toBeInTheDocument();
   });

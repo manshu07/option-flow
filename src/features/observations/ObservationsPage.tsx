@@ -645,6 +645,8 @@ export function ObservationsPage({ tabs }: { tabs?: ReactNode }) {
   const pageSize = Number(pageSizeChoice) || 10;
   const todayDate = marketParts(Date.now()).dateKey;
   const todayCount = cards?.filter(card => card.date === todayDate).length ?? 0;
+  // owner 2026-12-24: strip pe ACTIVE cards ka number dikhao, total nahi
+  const activeCount = cards?.filter(card => ((card.outcome as { status?: string } | undefined)?.status ?? 'open') === 'open').length ?? 0;
   const filtered = useMemo(
     () => (cards == null ? null : filterObservationCards(cards, { signal, confidence, pcr: pcrFilter, query: search, exchange: exchangeFilter, horizon: horizonFilter })),
     [cards, signal, confidence, pcrFilter, search, exchangeFilter, horizonFilter],
@@ -778,7 +780,7 @@ export function ObservationsPage({ tabs }: { tabs?: ReactNode }) {
           ? <span className="is-down">Observations could not be loaded — retrying every 30s.</span>
           : cards == null
             ? <span>Reading observations…</span>
-            : <span><b>{todayCount}</b> today · <b>{cards.length - todayCount}</b> saved history · advisor re-reads watched symbols every 10 minutes · buy-side only</span>}
+            : <span><b>{activeCount}</b> ACTIVE cards · <b>{todayCount}</b> aaj ke · advisor re-reads watched symbols every 10 minutes · buy-side only</span>}
       </div>
       {cards != null && cards.length === 0 && (
         <div className="observations__list">
