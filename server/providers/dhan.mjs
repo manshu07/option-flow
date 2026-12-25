@@ -1199,6 +1199,21 @@ let vixAt = 0;
     try { gzFiles = fs.readdirSync(archiveDir).filter(f => /^\d{4}-\d{2}-\d{2}\.json\.gz$/.test(f) && f.slice(0, 10) <= session).sort().reverse(); } catch { /* none */ }
     for (const gz of gzFiles) {
       try {
+        // ISIZE pre-check (god-mode fix 2026-12-24): the gz trailer holds the
+        // decompressed size mod 2^32 — skip >400MB archives WITHOUT reading
+        // (each doomed attempt burned minutes of CPU decompressing + threw,
+        // blocking the event loop at open). Zero risk: we only skip huge files.
+        try {
+          const fd2 = fs.openSync(path.join(archiveDir, gz), 'r');
+          const sz = fs.fstatSync(fd2).size;
+          if (sz > 8) {
+            const b = Buffer.alloc(4);
+            fs.readSync(fd2, b, 0, 4, sz - 4);
+            const isize = b.readUInt32LE(0);
+            fs.closeSync(fd2);
+            if (isize > 400 * 1024 * 1024) { console.warn(`dhan: disk seed skip ${gz} (decompressed ~${Math.round(isize / 1048576)}MB > 400MB cap)`); continue; }
+          } else fs.closeSync(fd2);
+        } catch { /* trailer read fail → proceed with the normal attempt */ }
         const payload = JSON.parse(gunzipSync(fs.readFileSync(path.join(archiveDir, gz))).toString('utf8'));
         const minutes = payload?.minutes;
         let last;
