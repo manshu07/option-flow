@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import type { ComponentProps } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Card, ObservationsPage } from './ObservationsPage';
+import { Card, ObservationsPage, isExpiryPassed } from './ObservationsPage';
 import type { ObservationFollowThrough } from './observationModel';
 import { normalizeFollowThrough } from './observationModel';
 
@@ -117,7 +117,11 @@ describe('ObservationsPage cards and table', () => {
     expect(container.textContent).not.toContain('Γ regime');
     expect(container.textContent?.toLowerCase()).not.toContain('gamma');
     expect(screen.queryByText(/1003\.2999877929688/)).not.toBeInTheDocument();
-    expect(container.querySelector('.observations__status')).toHaveTextContent('0 ACTIVE (open, unexpired) · 1 open on EXPIRED contracts (dead — not tradable) · 0 aaj ke');
+    // Clock is mocked to 2026-11-17 (see beforeEach): the fixture card
+    // (expiry 2026-11-22) is open and UNEXPIRED on that clock — ACTIVE, and
+    // no expired segment may appear.
+    expect(container.querySelector('.observations__status')).toHaveTextContent('1 ACTIVE (open, unexpired) · 0 aaj ke');
+    expect(container.querySelector('.observations__status')).not.toHaveTextContent('EXPIRED');
     expect(screen.getByText('Post-call verification').parentElement).toHaveTextContent('Recorded journal status: —');
     expect(screen.getByText('Post-call evidence unavailable; no sampled verification is attached.')).toBeInTheDocument();
   });
@@ -316,6 +320,14 @@ describe('ObservationsPage cards and table', () => {
     expect(await screen.findByRole('table')).toBeInTheDocument();
   });
 
+  it('shows an open card on an expired expiry as expired-open, excluded from ACTIVE', async () => {
+    // Mock clock is 2026-11-17; this card expired the day BEFORE the clock.
+    responseCards = [{ ...card, id: 'obs-nifty-expired', expiry: '2026-11-16' }];
+    const { container } = render(<MemoryRouter><ObservationsPage /></MemoryRouter>);
+    expect(await screen.findByText('~1003.30')).toBeInTheDocument();
+    expect(container.querySelector('.observations__status')).toHaveTextContent('0 ACTIVE (open, unexpired) · 1 open on EXPIRED contracts (dead — not tradable)');
+  });
+
   it('filters observations by entry PCR and shows the PCR value/shift in the table', async () => {
     responseCards = [
       { ...card, id: 'pcr-low', symbol: 'PCRLOW', pcrAtEntry: 0.87, pcrShift: -4 },
@@ -497,5 +509,24 @@ describe('ObservationsPage cards and table', () => {
     fireEvent.click(details!.querySelector('summary')!);
     expect(details!.querySelector('.obs-verification__highest')).toHaveTextContent('Highest target observed: TGT1 (legacy journal status is unchanged).');
     expect(within(table).getByText('Futures after entry:')).toBeInTheDocument();
+  });
+});
+
+describe('isExpiryPassed (IST market-date semantics, owner 2026-12-30)', () => {
+  it('marks yesterday strict-earlier expiry as passed, today as NOT passed (boundary)', () => {
+    expect(isExpiryPassed('2026-12-29', '2026-12-30')).toBe(true);
+    expect(isExpiryPassed('2026-12-30', '2026-12-30')).toBe(false);
+  });
+
+  it('handles month/year boundaries via the calendar ordinal', () => {
+    expect(isExpiryPassed('2026-11-30', '2026-12-01')).toBe(true);
+    expect(isExpiryPassed('2027-01-05', '2026-12-30')).toBe(false);
+  });
+
+  it('counts missing or invalid expiry as NOT passed (cannot prove dead — stays honestly active)', () => {
+    expect(isExpiryPassed(null, '2026-12-30')).toBe(false);
+    expect(isExpiryPassed(undefined, '2026-12-30')).toBe(false);
+    expect(isExpiryPassed('', '2026-12-30')).toBe(false);
+    expect(isExpiryPassed('not-a-date', '2026-12-30')).toBe(false);
   });
 });

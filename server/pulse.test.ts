@@ -15,8 +15,9 @@ import { buildPulse } from './pulse.mjs';
  * [7]=prevVolume [8]=avgPrice [9]=iv
  */
 
-let root;
-let dayDir; // buildPulseCached reads scanDir/<date> — fresh per test (module state is keyed on dir, and files accumulate)
+let root: string;
+let dayDir: string; // buildPulseCached reads scanDir/<date> — fresh per test (module state is keyed on dir, and files accumulate)
+const roots: string[] = [];
 
 function minute(name, rows, spot = 25000, expiry = '2026-12-31') {
   fs.writeFileSync(path.join(dayDir, name), JSON.stringify({
@@ -30,10 +31,11 @@ const leg = (strike, side, ltp, prevClose, oi, prevOi, volume) => [
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'pulse-fixture-'));
+  roots.push(root);
   dayDir = path.join(root, '2026-12-30');
   fs.mkdirSync(dayDir, { recursive: true });
 });
-afterAll(() => { fs.rmSync(root, { recursive: true, force: true }); });
+afterAll(() => { for (const dir of roots) fs.rmSync(dir, { recursive: true, force: true }); });
 
 describe('pulse column mapping regression', () => {
   it('keeps prevClose, OI, prevOi and volume distinct — oi comes from row[4], not the prevClose at row[3]', () => {
@@ -87,6 +89,24 @@ describe('pulse column mapping regression', () => {
     minute('0941.json', [leg(25000, 0, 101, 33.1, 0, 400, 12345)]);
     const out = buildPulse({ scanDir: root, date: '2026-12-30', underlying: 'NIFTY' });
     expect(out.contracts[0].oiChangePct).toBe(-100); // known ambiguity, kept per owner ruling
+  });
+
+  it('treats JSON-null current OI as MISSING (source-permitted) — no change, not a -100% unwind', () => {
+    // legRow emits null when the provider never saw an OI for the leg. A null
+    // last sample is missing, NOT a sent zero: no change is computable.
+    minute('0945.json', [leg(25000, 0, 100, 33.1, 500, 400, 12345)]);
+    minute('0946.json', [leg(25000, 0, 101, 33.1, null, 400, 12345)]);
+    const out = buildPulse({ scanDir: root, date: '2026-12-30', underlying: 'NIFTY' });
+    expect(out.contracts[0].oiChangePct).toBeNull();
+    expect(out.callOiChangeAvg).toBeNull();
+  });
+
+  it('treats JSON-null baseline OI as missing — excluded from the weighted mean like a zero baseline', () => {
+    minute('0950.json', [leg(25000, 1, 50, 21.5, null, null, 0)]);
+    minute('0951.json', [leg(25000, 1, 52, 21.5, 900, null, 5)]);
+    const out = buildPulse({ scanDir: root, date: '2026-12-30', underlying: 'NIFTY' });
+    expect(out.contracts[0].oiChangePct).toBeNull();
+    expect(out.putOiChangeAvg).toBeNull();
   });
 
   it('averages only real readings — a contract with no baseline does not drag the mean toward zero', () => {

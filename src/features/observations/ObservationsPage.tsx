@@ -100,11 +100,13 @@ function expiryLabel(cardDate: string, expiry: string | null): string | null {
   return `${date}${dte == null ? '' : ` (${dte} DTE)`}`;
 }
 
-// Expiry has passed relative to TODAY (not the card's date) — an open card on a
-// dead expiry must never read as tradable (owner 2026-12-30).
-function isExpiryPassed(expiry: string | null): boolean {
-  const parsed = calendarDate(expiry);
-  const today = calendarDate(new Date().toISOString().slice(0, 10));
+// Expiry has passed relative to TODAY's IST market date (marketParts dateKey —
+// never UTC, they differ 00:00–05:30 IST) — an open card on a dead expiry must
+// never read as tradable (owner 2026-12-30). A missing/invalid expiry cannot
+// be proven dead, so it is NOT counted expired (stays tradable/active, honestly).
+export function isExpiryPassed(expiry: string | null | undefined, todayKey: string): boolean {
+  const parsed = calendarDate(expiry ?? null);
+  const today = calendarDate(todayKey);
   return parsed != null && today != null && parsed.ordinal < today.ordinal;
 }
 
@@ -575,6 +577,7 @@ function ObservationTable({ cards, optionTicks }: {
   cards: ObservationCard[];
   optionTicks: Record<string, { ltp: number }>;
 }) {
+  const todayKey = marketParts(Date.now()).dateKey;
   return (
     <div className="observations__table-wrap">
       <table className="observations__table">
@@ -594,7 +597,7 @@ function ObservationTable({ cards, optionTicks }: {
               <td>{card.symbol}</td>
               <td>{card.strike}{card.side}</td>
               <td>{expiryDateLabel(card.expiry) ?? '—'}</td>
-              <td className="is-numeric">{dte == null ? '—' : isExpiryPassed(card.expiry) ? `${dte} (expired)` : dte}</td>
+              <td className="is-numeric">{dte == null ? '—' : isExpiryPassed(card.expiry, todayKey) ? `${dte} (expired)` : dte}</td>
               <td className={card.bias === 'bullish' ? 'is-up' : 'is-down'}>{card.bias}</td>
               <td className="is-numeric">{card.reEntry ? 'RE-ENTRY' : card.early ? `early · ${card.early}` : Number.isFinite(card.quality) ? `${(card.quality * 100).toFixed(0)}%` : '—'}</td>
               <td className={`observations__cte observations__cte--${card.cte?.grade?.toLowerCase() ?? 'warming'}`} title={formatCteAction(card)}>{formatCteLabel(card)}</td>
@@ -658,8 +661,8 @@ export function ObservationsPage({ tabs }: { tabs?: ReactNode }) {
   // counted separately as expired-open, excluded from ACTIVE.
   const isOpenStatus = (card: { outcome?: { status?: string } | null | undefined }) =>
     ((card.outcome as { status?: string } | null | undefined)?.status ?? 'open') === 'open';
-  const activeCount = cards?.filter(card => isOpenStatus(card) && !isExpiryPassed(card.expiry)).length ?? 0;
-  const expiredOpenCount = cards?.filter(card => isOpenStatus(card) && isExpiryPassed(card.expiry)).length ?? 0;
+  const activeCount = cards?.filter(card => isOpenStatus(card) && !isExpiryPassed(card.expiry, todayDate)).length ?? 0;
+  const expiredOpenCount = cards?.filter(card => isOpenStatus(card) && isExpiryPassed(card.expiry, todayDate)).length ?? 0;
   const filtered = useMemo(
     () => (cards == null ? null : filterObservationCards(cards, { signal, confidence, pcr: pcrFilter, query: search, exchange: exchangeFilter, horizon: horizonFilter })),
     [cards, signal, confidence, pcrFilter, search, exchangeFilter, horizonFilter],

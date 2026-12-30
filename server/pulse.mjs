@@ -29,7 +29,15 @@ function ingestFile(st, file) {
     // from [3]/[4] — oi was actually the leg's prevClose (constant intraday),
     // so every oiChangePct collapsed to exactly 0.0 and the weighted OI
     // change card showed a fake +0.00%.
-    const ltp = Number(row[2]); const oi = Number(row[4]) || 0; const volume = Number(row[6]) || 0;
+    const ltp = Number(row[2]); const volume = Number(row[6]) || 0;
+    // OI missing-value semantics (owner 2026-12-30): the minute file CAN carry
+    // JSON null (legRow emits num(undefined)=null when the provider never saw
+    // an OI for the leg) — that is MISSING and stays null. A literal 0 is a
+    // sent zero reading and is KEPT as 0 (never relabelled missing — the two
+    // are ambiguous upstream, so preserve the source's distinction where it
+    // exists). Volume 0 is legitimate (no trades), so it keeps || 0.
+    const oiRaw = row[4];
+    const oi = oiRaw == null ? null : Number(oiRaw) || 0;
     // row[9] is the captured IV in PERCENT (deep legs can read 50+; sane band
     // matches optionIv's accepted feed-IV range).
     const ivRaw = Number(row[9]);
@@ -58,7 +66,13 @@ function aggregate(st) {
       ltp: lastSample.ltp,
       path: samples.map(s => ({ t: s.hhmm, pct: base > 0 ? +(((s.ltp / base) - 1) * 100).toFixed(1) : 0, ltp: s.ltp })),
       oi: lastSample.oi ?? 0,
-      oiChangePct: (samples[0].oi ?? 0) > 0 ? +(((lastSample.oi / samples[0].oi) - 1) * 100).toFixed(1) : null,
+      // Missing (null) OI at either end → no computable change; a literal 0
+      // baseline also has no % baseline. A literal-0 LAST sample with a known
+      // baseline computes a full unwind — a real unwind and a dropped OI tick
+      // are ambiguous here (documented, owner ruling keeps 0 as a reading).
+      oiChangePct: (samples[0].oi ?? 0) > 0 && lastSample.oi != null
+        ? +(((lastSample.oi / samples[0].oi) - 1) * 100).toFixed(1)
+        : null,
       volume: lastSample.volume ?? 0,
     });
   }
