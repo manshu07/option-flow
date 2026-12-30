@@ -41,6 +41,20 @@ import { buildPulseCached } from './pulse.mjs';
 // on first visit; incremental afterwards (only new minute files are parsed).
 setTimeout(() => { try { buildPulseCached({ scanDir: path.join(DATA_DIR, 'dhan'), date: dayKeyFor(Date.now()), underlying: 'NIFTY' }); } catch { /* boot pre-build is best-effort */ } }, 8_000);
 
+// Boot warm of the index strike caches (owner 2026-12-30 "Option Board slowness
+// investigate"): the FIRST /api/strikes read per symbol after a restart pays a
+// one-time cold archive scan (~0.35-0.5s per symbol, disk-only — measured live;
+// repeats are ~1ms, all-index batch 21ms warm). Pre-building the three index
+// scopes right after boot makes the owner's first board click instant. Disk
+// reads only — zero REST/quota, so the warm-pass 429 lesson does not apply.
+setTimeout(() => {
+  const session = dayKeyFor(Date.now());
+  const minutes = readMinutes(session);
+  for (const symbol of ['NIFTY', 'SENSEX', 'BANKNIFTY']) {
+    loadSymbolEntry(session, symbol, minutes).catch(() => { /* best-effort warm */ });
+  }
+}, 12_000);
+
 // TEMP OOM diagnostic (2026-12-02 evening crash-loop, 4GB BuildJsonArray):
 // log the size + call site of any giant JSON.parse BEFORE it can OOM the
 // heap. Remove once the parse site is fixed.

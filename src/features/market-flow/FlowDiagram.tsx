@@ -782,7 +782,14 @@ const DiagramCard = memo(function DiagramCard({ stock, side, box, demo = false, 
               quote with a broker's equity quote. */}
           <span className="mf-dgcard__price">
             ₹{fmtPrice(price)} <span className={`mf-tone is-${side}`}>{signedText(change)}</span>
-            <span className="mf-dgcard__basis">{stock.fut ? `FUT ${expiryMonth(stock.expiry)}` : 'SPOT'}</span>
+            {/* Owner 2026-12-30: bare "FUT Jan" read as an instrument code — say
+                plainly which quote this is and that SPOT price sits below. */}
+            <span
+              className="mf-dgcard__basis"
+              title={stock.fut ? 'Headline price = nearest FUTURES contract. The stock (equity/spot) price is the line below.' : 'Headline price = stock spot quote (no futures capture).'}
+            >
+              {stock.fut ? `FUTURES ${expiryMonth(stock.expiry)}` : 'SPOT QUOTE'}
+            </span>
           </span>
           <span className="mf-dgcard__spot">Stock ₹{fmtPrice(stock.spot)} <span className="mf-tone">{pctText(stock.spotChangePct)}</span>{asOf && <> · {live ? 'live' : 'close'} {asOf}</>}</span>
           {!compact && <RangeBar stock={stock} />}

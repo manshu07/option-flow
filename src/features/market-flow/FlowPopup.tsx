@@ -89,7 +89,8 @@ export function FlowPopup({ flow, mode }: FlowPopupProps) {
         <SymbolMark symbol={stock.symbol} kind={stock.kind} size={30} showTitle={false} className="mf-logo mf-popup__logo" />
         <span className="mf-popup__id">
           <b>{stock.symbol}</b>
-          <span>{stock.name}{stock.kind === 'stock' ? ` · ${stock.sectorLabel}` : ' · Index'}</span>
+          {/* Full name on hover (owner 2026-12-30: names truncated with no recovery) */}
+          <span title={`${stock.name}${stock.kind === 'stock' ? ` · ${stock.sectorLabel}` : ' · Index'}`}>{stock.name}{stock.kind === 'stock' ? ` · ${stock.sectorLabel}` : ' · Index'}</span>
         </span>
         <span className="mf-popup__spark"><Spark stock={stock} width={64} height={22} /></span>
         <span className="mf-popup__price">
