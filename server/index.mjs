@@ -899,8 +899,12 @@ async function build() {
     }
   };
   try {
+    const crawlT0 = Date.now();
     await Promise.all(Array.from({ length: WORKERS }, worker));
+    const crawlMs = Date.now() - crawlT0;
+    const persistT0 = Date.now();
     const fullChainsWritten = persistProviderFullChains();
+    const persistMs = Date.now() - persistT0;
     if (fullChainsWritten) log(`full-chain snapshots: ${fullChainsWritten} persisted, ${provider.fullChainSnapshotCount?.() ?? '?'} retained in RAM`);
     const capturedSeries = mcxOpen && !nseOpen ? [...carriedSeries, ...series] : series;
     const capturedLadders = mcxOpen && !nseOpen ? { ...carriedLadders, ...ladders } : ladders;
@@ -909,10 +913,18 @@ async function build() {
     const at = now();
     const sorted = capturedSeries.sort((a, b) => a.s.localeCompare(b.s));
     const rawFile = marketFile({ at, date: session, series: sorted, minutes: [], ladders: capturedLadders });
+    const oiT0 = Date.now();
     let previousOi = new Map();
     if (nseOpen) {
       try { previousOi = await previousSessionOiBaseline(session); }
       catch (error) { log(`previous OI baseline unavailable for ${session}: ${String(error?.message || error)}`); }
+    }
+    const oiMs = Date.now() - oiT0;
+    // Stage timings (owner 2026-12-30 "pass 45-70s kyu"): one line per pass so
+    // the slow-stretch evidence names its stage instead of a guess. Set
+    // BUILD_STAGE_TIMINGS=off to silence.
+    if (process.env.BUILD_STAGE_TIMINGS !== 'off') {
+      log(`build stages: crawl ${crawlMs}ms (${capturedSeries.length} series, ${failed.length} failed), persist ${persistMs}ms, oi-baseline ${oiMs}ms, total ${Date.now() - started}ms`);
     }
     const enriched = nseOpen ? fillMissingPrevOi(rawFile, previousOi) : { market: rawFile, filled: 0 };
     if (enriched.filled) log(`OI baseline: restored ${enriched.filled} captured contract row(s) from the previous session`);
