@@ -180,7 +180,7 @@ export default function PulsePage({ tabs, onOpenBoard }: { tabs?: ReactNode; onO
       fetch('/api/pulse', { signal: AbortSignal.timeout(10_000) })
         .then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
         .then(d => { if (alive) { setData(d); setError(null); lastGood = d; } })
-        .catch(() => { if (alive) setError('live update failed — showing last good'); })
+        .catch(() => { if (alive) setError('failed'); })
         .finally(() => { inFlight = false; });
     };
     load();
@@ -218,15 +218,18 @@ export default function PulsePage({ tabs, onOpenBoard }: { tabs?: ReactNode; onO
       <h1 className="is-visually-hidden">Option Pulse</h1>
       <PageBar current="Pulse" crumbs={false} className="oi-design ui-flow-pagebar">{bar}</PageBar>
       {error ? (
+        // Message must match reality (owner 2026-12-30 live check): with data
+        // on screen say the board may be stale; with NO data never claim a
+        // "last good" that does not exist — it is a plain first-load failure.
         <div className="pulse-error">
-          {error}
-          {data ? ' — board below may be stale.' : ''}
-          {' '}
+          {data
+            ? <>Live update failed — showing last good; board below may be stale. </>
+            : <>Pulse data unavailable (first load failed — the server may be warming up). </>}
           <button type="button" onClick={() => setRetryTick(t => t + 1)} style={{ font: 'inherit', cursor: 'pointer' }}>Retry now</button>
         </div>
       ) : null}
       {!data || !flow ? (
-        <div className="pulse-error">Reading NIFTY option chain for pulse… (first build takes a moment)</div>
+        error ? null : <div className="pulse-error">Reading NIFTY option chain for pulse… (first build takes a moment)</div>
       ) : (
         <>
           <div className="pulse-strip">

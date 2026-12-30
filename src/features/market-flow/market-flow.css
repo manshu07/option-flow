@@ -466,6 +466,19 @@
 .mf-chart, .mf-half:not(.is-skeleton) { animation: mf-fade 150ms ease-out both; }
 .mf-skel, .mf-tile.is-skeleton, .mf-card.is-holding { animation: mf-pulse 1.4s ease-in-out infinite; }
 /* Last, so it wins over every rule above. */
+
+/* Responsive (owner 2026-12-30 @1024x640): level values ellipsised/overlapped
+   the detail percentages in Pulse + Option Board at small window sizes. Below
+   1100px the three level columns stack so every value stays readable —
+   desktop (>=1100px) layout is untouched. */
+@media (max-width: 1100px) {
+  .mf-card__levels { grid-template-columns: 1fr; gap: 2px; }
+  .mf-card__levels > span:nth-child(2),
+  .mf-card__levels > span:nth-child(3) { justify-items: start; }
+  .mf-card__levels b { white-space: normal; overflow: visible; text-overflow: clip; }
+  .mf-card__price { white-space: normal; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ui-flow { --flow-dur: 0ms; }
   .mf-chart, .mf-half, .mf-popup, .mf-popup.is-full, .mf-skel, .mf-tile.is-skeleton, .mf-card.is-holding { animation: none; }

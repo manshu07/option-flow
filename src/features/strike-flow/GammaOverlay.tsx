@@ -98,11 +98,27 @@ export function GammaRegimeChips({ profiles }: { profiles: GammaProfileView[] })
 export function GammaOverlay({ profiles }: { profiles: GammaProfileView[] }) {
   const shown = profiles.filter(view => view.profile.strikes.length > 0);
   if (!shown.length) return null;
+  // Skip reasons in plain language (owner 2026-12-30: "8 skipped" ka reason
+  // nahi tha — ab har skip bucket caption me dikhta hai).
+  const skipReasonText = (r: { noSpotOrExpiry: boolean; priceOrOi: number; ivBand: number; badGamma: number }) => {
+    const parts: string[] = [];
+    if (r.noSpotOrExpiry) parts.push('no spot/expiry');
+    if (r.priceOrOi) parts.push(`${r.priceOrOi} no premium/OI`);
+    if (r.ivBand) parts.push(`${r.ivBand} IV out of band`);
+    if (r.badGamma) parts.push(`${r.badGamma} bad gamma`);
+    return parts.join(', ');
+  };
   return (
     <section className="gamma-overlay" aria-label="Gamma exposure profiles">
       {shown.map(view => (
         <figure className="gamma-overlay__profile" key={view.symbol}>
-          <figcaption><b>{view.symbol} GEX</b><span>spot {view.spot.toFixed(2)} · {view.profile.skipped} skipped</span></figcaption>
+          <figcaption>
+            <b>{view.symbol} GEX</b>
+            <span>
+              spot {view.spot.toFixed(2)} · {view.profile.skipped} skipped
+              {view.profile.skipped > 0 ? ` (${skipReasonText(view.profile.skipReasons)})` : ''}
+            </span>
+          </figcaption>
           <GexProfileChart view={view} />
         </figure>
       ))}

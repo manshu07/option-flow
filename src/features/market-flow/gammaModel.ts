@@ -50,6 +50,8 @@ export interface GammaStrike {
 export interface GammaProfile {
   strikes: GammaStrike[];
   skipped: number;
+  /** Why contracts were skipped (owner 2026-12-30: "8 skipped" ka reason dikhna chahiye). */
+  skipReasons: { noSpotOrExpiry: boolean; priceOrOi: number; ivBand: number; badGamma: number };
   totalGex: number;
   flipLevel: number | null;
   regime: GammaRegime | null;
@@ -207,7 +209,8 @@ export function gammaProfile(series: GammaSeries, { lot = series.lot ?? 1, r = e
   const sourceRows = gammaRows(series);
   const strikes: GammaStrike[] = [];
   let skipped = 0;
-  if (!finite(spot) || spot <= 0 || time == null) return { strikes: [], skipped: sourceRows.length, totalGex: 0, flipLevel: null, regime: null };
+  const skipReasons = { noSpotOrExpiry: false, priceOrOi: 0, ivBand: 0, badGamma: 0 };
+  if (!finite(spot) || spot <= 0 || time == null) return { strikes: [], skipped: sourceRows.length, skipReasons: { noSpotOrExpiry: true, priceOrOi: 0, ivBand: 0, badGamma: 0 }, totalGex: 0, flipLevel: null, regime: null };
 
   for (const row of sourceRows) {
     const side = sideOf(row.side);
@@ -216,20 +219,20 @@ export function gammaProfile(series: GammaSeries, { lot = series.lot ?? 1, r = e
     const oi = row.oi;
     if (!side || !finite(strike) || strike <= 0 || !finite(premium) || premium <= MIN_PREMIUM || !finite(oi) || oi < 1
       || !bufferedFloorPasses(premium, spot, strike, time, rate, side)) {
-      skipped++;
+      skipped++; skipReasons.priceOrOi++;
       continue;
     }
 
     const rawIv = capturedIvPercent({ iv: row.iv as number | null });
     const iv = rawIv == null ? ivFor(premium, spot, strike, time, rate, side) : rawIv / 100;
     if (iv == null || iv < MIN_IV || iv > MAX_IV) {
-      skipped++;
+      skipped++; skipReasons.ivBand++;
       continue;
     }
     const gamma = gammaAt(spot, strike, time, rate, iv);
     const gex = gamma * oi * spot * spot * 0.01 * (side === 'CE' ? 1 : -1);
     if (!finite(gamma) || !finite(gex)) {
-      skipped++;
+      skipped++; skipReasons.badGamma++;
       continue;
     }
     strikes.push({ K: strike, side, iv, ivSource: rawIv == null ? 'inverted' : 'feed', gamma, gex, oi });
@@ -251,5 +254,5 @@ export function gammaProfile(series: GammaSeries, { lot = series.lot ?? 1, r = e
   }
   const totalGex = strikes.reduce((sum, row) => sum + row.gex, 0);
   const regime: GammaRegime | null = flipLevel == null ? null : spot >= flipLevel ? 'gamma-long' : 'gamma-short';
-  return { strikes, skipped, totalGex, flipLevel, regime };
+  return { strikes, skipped, skipReasons, totalGex, flipLevel, regime };
 }

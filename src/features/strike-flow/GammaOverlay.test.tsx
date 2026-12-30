@@ -11,6 +11,7 @@ const profile: GammaProfile = {
     { K: 25_250, side: 'CE', iv: 0.18, ivSource: 'feed', gamma: 0.2, gex: 20, oi: 1000 },
   ],
   skipped: 2,
+  skipReasons: { noSpotOrExpiry: false, priceOrOi: 1, ivBand: 1, badGamma: 0 },
   totalGex: 80,
   flipLevel: 25_200,
   regime: 'gamma-long',
@@ -28,6 +29,8 @@ describe('Option Board gamma overlay', () => {
     expect(within(chart).getByText('FLIP 25200')).toBeInTheDocument();
     expect(chart.querySelectorAll('.gamma-overlay__strike-label')).toHaveLength(3);
     expect(screen.getByText(/Dealer positioning sign is an assumption/)).toBeInTheDocument();
+    // Skip reasons must be visible (owner 2026-12-30: "8 skipped" bina reason).
+    expect(screen.getByText(/2 skipped \(1 no premium\/OI, 1 IV out of band\)/)).toBeInTheDocument();
   });
 
   it('keeps the exact flip label when ATR is missing', () => {
