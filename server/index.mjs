@@ -713,8 +713,20 @@ export function encodeMcxFutureSeries(underlying, futures, liveTick, at, session
 }
 
 async function build() {
-  if (state.building) return;
+  // Pass watchdog (2026-12-30): yesterday a pass hung 13.9h on a provider call
+  // and `state.building` wedged shut — no build ran, so no minute files were
+  // written (the chart gaps the owner saw). A stale lock older than the
+  // deadline is force-opened so the minute writer can never be blocked for
+  // more than one deadline period.
+  const BUILD_DEADLINE_MS = Number(process.env.BUILD_HARD_DEADLINE_MS ?? 600_000);
+  if (state.building) {
+    if (state.buildingSince && Date.now() - state.buildingSince > BUILD_DEADLINE_MS) {
+      log(`build watchdog: previous pass held the lock ${Math.round((Date.now() - state.buildingSince) / 1000)}s (> ${BUILD_DEADLINE_MS / 1000}s deadline) — forcing the lock open`);
+      state.building = false;
+    } else return;
+  }
   state.building = true;
+  state.buildingSince = Date.now();
   const started = Date.now();
   const clock = now();
   const nseOpen = provider.alwaysLive || isMarketSessionTime(clock, 'NSE');
