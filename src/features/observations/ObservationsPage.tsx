@@ -100,6 +100,14 @@ function expiryLabel(cardDate: string, expiry: string | null): string | null {
   return `${date}${dte == null ? '' : ` (${dte} DTE)`}`;
 }
 
+// Expiry has passed relative to TODAY (not the card's date) — an open card on a
+// dead expiry must never read as tradable (owner 2026-12-30).
+function isExpiryPassed(expiry: string | null): boolean {
+  const parsed = calendarDate(expiry);
+  const today = calendarDate(new Date().toISOString().slice(0, 10));
+  return parsed != null && today != null && parsed.ordinal < today.ordinal;
+}
+
 function istDateTime(at: number): { date: string; time: string } | null {
   if (!Number.isFinite(at)) return null;
   const parts = new Intl.DateTimeFormat('en-GB', {
@@ -586,7 +594,7 @@ function ObservationTable({ cards, optionTicks }: {
               <td>{card.symbol}</td>
               <td>{card.strike}{card.side}</td>
               <td>{expiryDateLabel(card.expiry) ?? '—'}</td>
-              <td className="is-numeric">{dte ?? '—'}</td>
+              <td className="is-numeric">{dte == null ? '—' : isExpiryPassed(card.expiry) ? `${dte} (expired)` : dte}</td>
               <td className={card.bias === 'bullish' ? 'is-up' : 'is-down'}>{card.bias}</td>
               <td className="is-numeric">{card.reEntry ? 'RE-ENTRY' : card.early ? `early · ${card.early}` : Number.isFinite(card.quality) ? `${(card.quality * 100).toFixed(0)}%` : '—'}</td>
               <td className={`observations__cte observations__cte--${card.cte?.grade?.toLowerCase() ?? 'warming'}`} title={formatCteAction(card)}>{formatCteLabel(card)}</td>
@@ -646,7 +654,12 @@ export function ObservationsPage({ tabs }: { tabs?: ReactNode }) {
   const todayDate = marketParts(Date.now()).dateKey;
   const todayCount = cards?.filter(card => card.date === todayDate).length ?? 0;
   // owner 2026-12-24: strip pe ACTIVE cards ka number dikhao, total nahi
-  const activeCount = cards?.filter(card => ((card.outcome as { status?: string } | undefined)?.status ?? 'open') === 'open').length ?? 0;
+  // owner 2026-12-30: an OPEN card on an expired expiry is not tradable —
+  // counted separately as expired-open, excluded from ACTIVE.
+  const isOpenStatus = (card: { outcome?: { status?: string } | null | undefined }) =>
+    ((card.outcome as { status?: string } | null | undefined)?.status ?? 'open') === 'open';
+  const activeCount = cards?.filter(card => isOpenStatus(card) && !isExpiryPassed(card.expiry)).length ?? 0;
+  const expiredOpenCount = cards?.filter(card => isOpenStatus(card) && isExpiryPassed(card.expiry)).length ?? 0;
   const filtered = useMemo(
     () => (cards == null ? null : filterObservationCards(cards, { signal, confidence, pcr: pcrFilter, query: search, exchange: exchangeFilter, horizon: horizonFilter })),
     [cards, signal, confidence, pcrFilter, search, exchangeFilter, horizonFilter],
@@ -780,7 +793,7 @@ export function ObservationsPage({ tabs }: { tabs?: ReactNode }) {
           ? <span className="is-down">Observations could not be loaded — retrying every 30s.</span>
           : cards == null
             ? <span>Reading observations…</span>
-            : <span><b>{activeCount}</b> ACTIVE cards · <b>{todayCount}</b> aaj ke · advisor re-reads watched symbols every 10 minutes · buy-side only</span>}
+            : <span><b>{activeCount}</b> ACTIVE (open, unexpired) · {expiredOpenCount > 0 ? <><b>{expiredOpenCount}</b> open on EXPIRED contracts (dead — not tradable) · </> : null}<b>{todayCount}</b> aaj ke · {cards.length} total in store · advisor re-reads watched symbols every 10 minutes · buy-side only</span>}
       </div>
       {cards != null && cards.length === 0 && (
         <div className="observations__list">
