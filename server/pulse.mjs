@@ -24,7 +24,12 @@ function ingestFile(st, file) {
   const rows = Array.isArray(item.r) ? item.r : [];
   for (const row of rows) {
     const strike = Number(row[0]); const side = Number(row[1]);
-    const ltp = Number(row[2]); const oi = Number(row[3]); const volume = Number(row[4]) || 0;
+    // legRow column order (marketFile.mjs): [2]=ltp, [3]=prevClose, [4]=oi,
+    // [5]=prevOi, [6]=volume, [9]=iv. Fixed 2026-12-30: oi/volume were read
+    // from [3]/[4] — oi was actually the leg's prevClose (constant intraday),
+    // so every oiChangePct collapsed to exactly 0.0 and the weighted OI
+    // change card showed a fake +0.00%.
+    const ltp = Number(row[2]); const oi = Number(row[4]) || 0; const volume = Number(row[6]) || 0;
     // row[9] is the captured IV in PERCENT (deep legs can read 50+; sane band
     // matches optionIv's accepted feed-IV range).
     const ivRaw = Number(row[9]);
@@ -79,8 +84,16 @@ function aggregate(st) {
   const atmCe = ce.find(c => c.strike === atmStrike);
   const atmPe = pe.find(p => p.strike === atmStrike);
   const straddle = atmCe && atmPe ? +(atmCe.ltp + atmPe.ltp).toFixed(2) : null;
-  const callOiChange = ce.length ? ce.reduce((sum, c) => sum + (c.oiChangePct ?? 0), 0) / ce.length : 0;
-  const putOiChange = pe.length ? pe.reduce((sum, p) => sum + (p.oiChangePct ?? 0), 0) / pe.length : 0;
+  // Weighted OI change averages only contracts with a REAL reading — a null
+  // oiChangePct (first OI sample was 0 → no baseline) must never fold in as 0
+  // and masquerade as a genuine flat print (owner 2026-12-30: unavailable ≠
+  // zero). Formula for valid inputs is unchanged: plain mean of the values.
+  const oiAvg = list => {
+    const vals = list.map(c => c.oiChangePct).filter(v => Number.isFinite(v));
+    return vals.length ? +(vals.reduce((sum, v) => sum + v, 0) / vals.length).toFixed(1) : null;
+  };
+  const callOiChange = oiAvg(ce);
+  const putOiChange = oiAvg(pe);
 
   // ATM IV (owner 2026-12-03): mean of the ATM CE/PE legs' latest captured IV
   // (%), with the day's first reading as the change baseline. The raw legs
@@ -138,7 +151,7 @@ function aggregate(st) {
     date: st.date, underlying: st.underlying, expiry: meta.expiry ?? '', spot, prevClose: meta.prevClose ?? null,
     pcr, maxPain, putWall, callWall, straddle,
     iv, ivChange: iv != null && ivBase != null ? +(iv - ivBase).toFixed(2) : null,
-    callOiChangeAvg: +callOiChange.toFixed(1), putOiChangeAvg: +putOiChange.toFixed(1),
+    callOiChangeAvg: callOiChange == null ? null : +callOiChange.toFixed(1), putOiChangeAvg: putOiChange == null ? null : +putOiChange.toFixed(1),
     bias, buckets, atmStrike,
     upCount: contracts.filter(c => c.changePct > 0).length,
     downCount: contracts.filter(c => c.changePct < 0).length,

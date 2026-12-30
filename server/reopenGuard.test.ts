@@ -1,8 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { reopenDecision, applyReopen } from './reopenGuard.mjs';
 
+// Expiry must stay in the future — a hard-coded date goes stale when it rolls
+// past (2026-12-30: fixture expiry 2026-12-29 made years ≤ 0 and the
+// IV-inversion guard refused every reopen).
+const futureExpiry = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+
 const base = {
-  id: 'X|2026-12-09|intraday', symbol: 'X', side: 'PE', strike: 2700, expiry: '2026-12-29',
+  id: 'X|2026-12-09|intraday', symbol: 'X', side: 'PE', strike: 2700, expiry: futureExpiry,
   spot: 2686.4, entry: 75.85, sl: 40.45, tgt1: 227.4, tgt2: 264.15, horizon: 'swing',
   perStockReach: { p70DownPct: -3.3 },
   outcome: { status: 'sl', closePremium: 76.75, r: -0.03, closedBy: 'owner' },
