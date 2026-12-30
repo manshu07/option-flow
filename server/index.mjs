@@ -55,6 +55,28 @@ setTimeout(() => {
   }
 }, 12_000);
 
+// Stock scopes warm next (owner 2026-12-30: "stocks cold reads bhi add kar do"):
+// each stock's first read pays the same one-time archive scan (~0.4s; the
+// 20-stock batch measured 1.87s). Pooled 4-at-a-time so ~235 stocks spread
+// over ~25s of disk work instead of one burst, starting 30s after boot —
+// indexes finish first, the owner's primary scopes never queue behind the
+// pool. Disk-only, zero REST/quota, so the warm-pass 429 lesson does not apply.
+setTimeout(() => {
+  const session = dayKeyFor(Date.now());
+  const minutes = readMinutes(session);
+  const warmed = new Set(['NIFTY', 'SENSEX', 'BANKNIFTY']);
+  const symbols = (Array.isArray(universe) ? universe : []).map(u => u?.symbol).filter(Boolean).filter(s => !warmed.has(s));
+  const WORKERS = 8; // ~235 stocks ≈ 12-15s of pooled disk work (mid-warm requests can briefly queue behind a symbol the pool is still scanning)
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < symbols.length) {
+      const symbol = symbols[cursor++];
+      try { await loadSymbolEntry(session, symbol, minutes); } catch { /* best-effort warm */ }
+    }
+  };
+  for (let i = 0; i < WORKERS; i++) void worker();
+}, 30_000);
+
 // TEMP OOM diagnostic (2026-12-02 evening crash-loop, 4GB BuildJsonArray):
 // log the size + call site of any giant JSON.parse BEFORE it can OOM the
 // heap. Remove once the parse site is fixed.
