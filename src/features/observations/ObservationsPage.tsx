@@ -379,9 +379,13 @@ function useMarketSnapshot(trackedSymbols: string[], trackedOptions: string[]) {
       try { fromBody(JSON.parse(event.data)); } catch { /* malformed frame — ignore */ }
     };
     source.onerror = () => { if (alive) setFailed(true); };
+    let pollBusy = false;
     const timer = setInterval(() => {
-      if (!alive) return;
-      fetch(MARKET_URL, { cache: 'no-store' }).then(res => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`)))).then(body => {
+      // Overlap guard + bounded timeout (owner 2026-12-30): a hung request must
+      // never stack with the next tick (Safari queue evidence).
+      if (!alive || pollBusy) return;
+      pollBusy = true;
+      fetch(MARKET_URL, { cache: 'no-store', signal: AbortSignal.timeout(15_000) }).then(res => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`)))).then(body => {
         if (!alive) return;
         const map: SpotMap = new Map();
         for (const series of body?.series ?? []) {
@@ -391,7 +395,7 @@ function useMarketSnapshot(trackedSymbols: string[], trackedOptions: string[]) {
         }
         setSpots(map);
         setAsOf(Number.isFinite(body?.t) ? body.t : null);
-      }).catch(() => { if (alive) setFailed(true); });
+      }).catch(() => { if (alive) setFailed(true); }).finally(() => { pollBusy = false; });
     }, 60_000);
     return () => { alive = false; source.close(); clearInterval(timer); };
   }, [symbolsKey, optionsKey]);
@@ -407,13 +411,16 @@ function useFutures(symbol: string | undefined) {
     if (!symbol) return;
     let alive = true;
     setCloses(null);
+    let futBusy = false;
     const read = () => {
-      fetch(`${API}/api/futures/${encodeURIComponent(symbol)}`, { cache: 'no-store' }).then(res => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`)))).then(body => {
+      if (!alive || futBusy) return;
+      futBusy = true;
+      fetch(`${API}/api/futures/${encodeURIComponent(symbol)}`, { cache: 'no-store', signal: AbortSignal.timeout(15_000) }).then(res => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`)))).then(body => {
         if (!alive) return;
         const months = Array.isArray(body?.months) ? body.months : [];
         const candles = months[0]?.candles ?? [];
         setCloses(candles.filter((c: { at?: unknown; close?: unknown }) => Number.isFinite(c?.at) && Number.isFinite(c?.close)).map((c: { at: number; close: number }) => ({ at: c.at, close: c.close })));
-      }).catch(() => { if (alive) setCloses(null); });
+      }).catch(() => { if (alive) setCloses(null); }).finally(() => { futBusy = false; });
     };
     read();
     const timer = setInterval(read, 120_000);
@@ -686,7 +693,12 @@ export function ObservationsPage({ tabs }: { tabs?: ReactNode }) {
   const [scan, setScan] = useState<{ fires: Array<{ symbol: string; sector: string; move: number; oi: number; side: string; entry: number; vwapHint: string }>; niftySide?: string; niftyPct?: number; note?: string } | null>(null);
   useEffect(() => {
     let alive = true;
-    const read = () => { fetch('/api/morning-scan').then(r => r.json()).then(b => { if (alive) setScan({ fires: Array.isArray(b?.fires) ? b.fires : [] }); }).catch(() => { }); };
+    let scanBusy = false;
+    const read = () => {
+      if (!alive || scanBusy) return;
+      scanBusy = true;
+      fetch('/api/morning-scan', { signal: AbortSignal.timeout(15_000) }).then(r => r.json()).then(b => { if (alive) setScan({ fires: Array.isArray(b?.fires) ? b.fires : [] }); }).catch(() => { }).finally(() => { scanBusy = false; });
+    };
     read();
     const t = window.setInterval(read, 120_000);
     return () => { alive = false; window.clearInterval(t); };
