@@ -219,7 +219,7 @@ export default function PulsePage({ tabs, onOpenBoard }: { tabs?: ReactNode; onO
             ))}
           </div>
           <FlowBoard flow={flow} settings={{ named: settings.named, lines: settings.lines }} layout={layout}
-            status={<span style={{ fontSize: 12, color: 'var(--mf-dim, #888)' }}>Option Pulse · NIFTY {data.expiry} · premium % change per contract</span>} />
+            status={<PulseStatus asOf={flow.asOf} expiry={data.expiry} />} />
         </>
       )}
     </div>
@@ -227,6 +227,22 @@ export default function PulsePage({ tabs, onOpenBoard }: { tabs?: ReactNode; onO
 }
 
 type StripCard = { label: string; value: string; sub: string; tone?: 'up' | 'down' | 'flat' };
+
+/** As-of line: IST clock of the latest captured minute + a stale badge once the capture pauses (owner 2026-12-30: as-of must be visible, stale must be loud). */
+function PulseStatus({ asOf, expiry }: { asOf: number; expiry: string }) {
+  const minuteMs = 60_000;
+  const ageMin = asOf > 0 ? Math.round((Date.now() - asOf) / minuteMs) : null;
+  const stale = ageMin == null || ageMin > 3;
+  const hhmm = asOf > 0
+    ? new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(asOf))
+    : '—';
+  return (
+    <span style={{ fontSize: 12, color: 'var(--mf-dim, #888)' }}>
+      Option Pulse · NIFTY {expiry} · premium % change per contract · as of {hhmm} IST
+      {stale ? <strong style={{ color: '#c0392b', marginLeft: 6 }}> · capture {ageMin == null ? 'unavailable' : `paused ${ageMin}m`}</strong> : null}
+    </span>
+  );
+}
 const fmtInt = (v: number | null) => (v == null ? '—' : v.toLocaleString('en-IN'));
 const fmtPct = (v: number | null | undefined, digits = 2) => (v == null || !Number.isFinite(v) ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(digits)}%`);
 
