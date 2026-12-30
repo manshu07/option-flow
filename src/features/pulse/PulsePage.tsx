@@ -167,13 +167,26 @@ let lastGood: PulseData | null = null;
 export default function PulsePage({ tabs, onOpenBoard }: { tabs?: ReactNode; onOpenBoard?: () => void }) {
   const [data, setData] = useState<PulseData | null>(lastGood);
   const [error, setError] = useState<string | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
   useEffect(() => {
     let alive = true;
-    const load = () => fetch('/api/pulse').then(r => r.json()).then(d => { if (alive) { setData(d); setError(null); lastGood = d; } }).catch(() => { if (alive) setError('Pulse data unavailable'); });
+    let inFlight = false;
+    const load = () => {
+      // Bounded timeout + overlap guard: a hung request must never stack with
+      // the next 30s poll (owner 2026-12-30 performance report: overlapping
+      // polls, requests pending forever). Last-good data stays on screen.
+      if (inFlight) return;
+      inFlight = true;
+      fetch('/api/pulse', { signal: AbortSignal.timeout(10_000) })
+        .then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+        .then(d => { if (alive) { setData(d); setError(null); lastGood = d; } })
+        .catch(() => { if (alive) setError('live update failed — showing last good'); })
+        .finally(() => { inFlight = false; });
+    };
     load();
     const timer = window.setInterval(load, 30_000);
     return () => { alive = false; window.clearInterval(timer); };
-  }, []);
+  }, [retryTick]);
 
   const settings: FlowSettings = useMemo(() => ({ window: 'day', scope: 'all', floorPct: FLOOR_PCT, named: null, lines: 'all' }), []);
   const flow = useMemo(() => (data ? buildPulseFlow(data) : null), [data]);
@@ -204,7 +217,14 @@ export default function PulsePage({ tabs, onOpenBoard }: { tabs?: ReactNode; onO
     <div className="ui-flow oi-design ui-pulse" data-window="day" data-layout={layout} data-fit="true" ref={pageRef}>
       <h1 className="is-visually-hidden">Option Pulse</h1>
       <PageBar current="Pulse" crumbs={false} className="oi-design ui-flow-pagebar">{bar}</PageBar>
-      {error ? <div className="pulse-error">Pulse data unavailable — {error}</div> : null}
+      {error ? (
+        <div className="pulse-error">
+          {error}
+          {data ? ' — board below may be stale.' : ''}
+          {' '}
+          <button type="button" onClick={() => setRetryTick(t => t + 1)} style={{ font: 'inherit', cursor: 'pointer' }}>Retry now</button>
+        </div>
+      ) : null}
       {!data || !flow ? (
         <div className="pulse-error">Reading NIFTY option chain for pulse… (first build takes a moment)</div>
       ) : (
