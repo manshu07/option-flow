@@ -299,7 +299,10 @@ const DATA_DIR = path.resolve(ROOT, process.env.MF_DATA_DIR || 'server/data');
 const SUBSCRIBERS_PATH = path.join(DATA_DIR, 'subscribers.json');
 const DIST = path.join(ROOT, 'dist');
 const OWNER_DISCLAIMER = '🎓 educational captured market data only · not investment advice';
-const WORKERS = 8;
+const WORKERS = 16; // legs-wait parallelism (2026-12-31): the crawl is bound by
+// per-symbol WS legs-wait (6s deadline each), not CPU/REST — 16 workers halve
+// the pass for symbols whose legs trickle (stage timings a920d88: 160 slow
+// symbols / 8 workers × 6s ≈ 120s). No extra REST/quota: WS reads only.
 /** A futures read is kept this long: the page asks again every two minutes. */
 const FUTURES_KEEP_MS = 60_000;
 const DEFAULT_MCX_SYMBOLS = ['GOLD', 'SILVER', 'NATURALGAS', 'CRUDEOIL', 'GOLDM', 'SILVERM', 'NATURALGASM', 'CRUDEOILM'];

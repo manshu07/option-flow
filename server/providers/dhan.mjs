@@ -1933,7 +1933,12 @@ let vixAt = 0;
         for (;;) {
           if (chain && chain.strikes.filter(s => s.call || s.put).length >= 3) { if (chain.spot > 0) lastChain.set(`${u.symbol}:${expiry}`, { expiry, at: Date.now(), chain }); return chain; }
           if (Date.now() > deadline) break;
-          await sleep(1500);
+          // 700ms poll (2026-12-31): legs that land just after a 1500ms check
+          // idled the worker for another full interval — with 8 workers over
+          // 234 symbols that idle time WAS the 45-70s pass (stage timings
+          // a920d88: crawl = 99.9% of pass). Same 6s deadline, 2× tighter
+          // detection; sparse-first-pass behavior unchanged.
+          await sleep(700);
           chain = feedHealthy() ? liveChain(held, expiry) : null;
         }
         // Past the deadline, a sparse-but-real chain still boards (the next
