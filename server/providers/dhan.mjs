@@ -1856,7 +1856,15 @@ let vixAt = 0;
     // 429-stormed /marketfeed/quote). No extra REST call of its own.
     async vixQuote() {
       if (vix && Date.now() - vixAt < 60_000) return vix;
-      const quotes = await ensureQuotes();
+      // Bounded (2026-12-31 live hang): ensureQuotes waits on the REST pacing
+      // gate — with a 429 rest active it blocked EVERY /api/pulse response
+      // indefinitely (the page's own 10s timeout fired first). The VIX chip is
+      // decoration: never let it hold the pulse payload. Serve the stale
+      // cached reading instead, and never cache a failed fetch.
+      const quotes = await Promise.race([
+        ensureQuotes(),
+        new Promise(resolve => setTimeout(() => resolve(null), 3_000)),
+      ]);
       const q = quotes?.IDX_I?.['21'];
       if (!q) return vix;
       // Dhan quote OHLC carries PREV-session OHLC — `close` is the previous close.
