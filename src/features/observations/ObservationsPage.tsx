@@ -3,6 +3,7 @@ import { CapsuleSegmented, type CapsuleOption } from '@/components/common/Capsul
 import { PageBar } from '@/components/chrome/PageBar';
 import { ThemeToggle } from '@/components/chrome/ThemeToggle';
 import { applyTheme } from '@/lib/applyTheme';
+import { DayPanel } from '@/components/DayPanel';
 import { marketParts } from '@/lib/marketSession';
 import { useRemembered, useRememberedChoice } from '@/lib/remembered';
 import { clockOf } from '../market-flow/marketFlowModel';
@@ -804,6 +805,7 @@ export function ObservationsPage({ tabs }: { tabs?: ReactNode }) {
         </div>
       )}
       <div className="observations__status mf-status" role="status" aria-live="polite">
+        <DayPanel />
         {failed
           ? <span className="is-down">Observations could not be loaded — retrying every 30s.</span>
           : cards == null

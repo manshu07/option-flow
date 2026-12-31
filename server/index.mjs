@@ -283,7 +283,8 @@ import { capturePreviousOiBaseline, fillMissingPrevOi } from './oiBaseline.mjs';
 import { isFullOptionChainSnapshot, persistFullOptionChainSnapshots } from './optionChainSnapshots.mjs';
 import { createPcrHistory, pcrSnapshot } from './pcrHistory.mjs';
 import { runTriage } from './typesafe.mjs';
-import { loadObservations, runAdvisor, runMcxCards, saveObservations } from './strikeAdvisor.mjs';
+import { loadObservations, runAdvisor, runMcxCards, saveObservations, gateStats } from './strikeAdvisor.mjs';
+import { computeDayStats } from './dayStats.mjs';
 import { resolveCard, runJournal } from './journal.mjs';
 import { archiveRequestAsync, createArchiveService, listReplayDays, readArchiveFuturesFallback, readArchiveMinuteFallback } from './archive.mjs';
 import { perfMark, startPerfProbe } from './perfProbe.mjs';
@@ -337,7 +338,7 @@ const BOOTED_AT = Date.now();
 
 /** Expiries are read once a session: they change only when a contract lists or expires. */
 const ladderCache = { session: '', bySymbol: new Map() };
-const state = { ready: false, building: false, latestJson: null, latest: null, lastBuild: null, lastError: null, warmingUp: false };
+const state = { ready: false, building: false, latestJson: null, latest: null, lastBuild: null, lastError: null, warmingUp: false, passMs: [] };
 // BOOT HYDRATION (owner 2026-11-30 "esa hona hi nahi chahiye" — a first-minute
 // visitor must never see an empty board): the first live build after a restart
 // can take minutes (option-chain warm-up, boot backfill 429 rests). Until it
@@ -963,6 +964,8 @@ async function build() {
     const hydratedCount = (() => { try { const h = JSON.parse(fs.readFileSync(path.join(SCAN_DIR, 'latest.json'), 'utf8')); return (h.series ?? []).length; } catch { return 0; } })();
     if (capturedSeries.length < MIN_SERIES_TO_PUBLISH && hydratedCount > capturedSeries.length) {
       state.lastBuild = { at, ms: Date.now() - started, series: capturedSeries.length, failed: failed.length, failedSymbols: failed.slice(0, 20), firstError: firstError ?? `hydration guard: ${capturedSeries.length} series < ${MIN_SERIES_TO_PUBLISH} (kept hydrated ${hydratedCount})` };
+      state.passMs.push(state.lastBuild.ms);
+      if (state.passMs.length > 20) state.passMs.shift();
       log(`market build HELD by hydration guard: ${capturedSeries.length} series < ${MIN_SERIES_TO_PUBLISH} (hydrated ${hydratedCount} kept) — next pass retries`);
     } else {
     fs.writeFileSync(path.join(SCAN_DIR, 'latest.json'), state.latestJson);
@@ -2084,12 +2087,26 @@ async function handle(req, res) {
   }
 
   if (p === '/api/status') {
+    // Day-panel payload (owner 2026-12-31 dashboard): today's R stats from the
+    // observations store + advisor gate counters + capture health. The 1MB+
+    // observations read is memoized for 30s — /api/status is polled cheaply.
+    try {
+      if (!state.dayStatsAt || Date.now() - state.dayStatsAt > 30_000) {
+        const session = getLatestTradingSessionDate(new Date(now()));
+        const cards = loadObservations() ?? [];
+        state.dayStats = computeDayStats(cards, String(session).slice(0, 10), gateStats);
+        state.dayStats.minutes = (readMinutes(session) ?? []).length;
+        state.dayStats.passMs = [...(state.passMs ?? [])];
+        state.dayStatsAt = Date.now();
+      }
+    } catch { /* day panel is additive — never break /api/status */ }
     return send(res, 200, withCaptureStatus({
       provider: { id: provider.id, label: provider.label, alwaysLive: Boolean(provider.alwaysLive), usage: provider.getUsage?.() ?? null },
       ready: state.ready, clock: now(), session: getLatestTradingSessionDate(new Date(now())),
       market: state.latest ? { at: state.latest.t, date: state.latest.date, series: state.latest.series.length, nextExpiry: state.latest.series.filter(item => item?.next).length } : null,
       lastBuild: state.lastBuild && { at: state.lastBuild.at, series: state.lastBuild.series, failed: state.lastBuild.failed },
       lastError: state.lastError && { at: state.lastError.at, message: state.lastError.message }, universe: universe.length,
+      day: state.dayStats ?? null,
     }, capture));
   }
 

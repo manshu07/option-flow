@@ -93,6 +93,10 @@ const MAX_CARDS = Number(process.env.OBS_MAX_CARDS) || 2000;
 
 const DISCLAIMER = 'Educational observation from captured OI/price data — not trade advice. Final call and risk are yours.';
 
+// Gate counters for the dashboard day panel (2026-12-31): same-side SL cap
+// drops + chop-gate pause passes, reset when the session date rolls.
+export const gateStats = { sameSideDrops: 0, chopPauses: 0, chopPasses: 0, lastResetDay: '' };
+
 const round2 = value => Math.round(value * 100) / 100;
 
 function chainRows(series) {
@@ -1691,6 +1695,7 @@ export async function runAdvisor(market, { obsPath, watches, now = Date.now(), l
         if ((slBySide.get(key) ?? 0) >= slCap) {
           try { sectorBudget.release(c); } catch { }
           log(`advisor same-side cap: dropped ${c.symbol} ${c.strike}${c.side} (${key} already ${slBySide.get(key) ?? 0} SL today, cap ${slCap})`);
+          gateStats.sameSideDrops += 1;
           continue;
         }
         kept.push(c);
@@ -1703,9 +1708,11 @@ export async function runAdvisor(market, { obsPath, watches, now = Date.now(), l
     // both-direction graveyard (Dec-03 pattern). Pauses ALL new cards this
     // pass; existing cards keep managing normally.
     if (chopGate && laneCards.length) {
+      gateStats.chopPasses += 1;
       for (const dropped of laneCards) {
         try { sectorBudget.release(dropped); } catch { }
         log(`advisor chop gate: dropped ${dropped.symbol} ${dropped.strike}${dropped.side} (index chop: ${chopGate.crossings} VWAP crossings, ${chopGate.distPct?.toFixed?.(2)}% from VWAP)`);
+        gateStats.chopPauses += chopGate.crossings >= 4 ? 1 : 0;
       }
       laneCards.length = 0;
     }

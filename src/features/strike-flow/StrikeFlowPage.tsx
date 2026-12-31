@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CapsuleSegmented, type CapsuleOption } from '@/components/common/CapsuleSegmented';
 import { PageBar } from '@/components/chrome/PageBar';
+import { DayPanel } from '@/components/DayPanel';
 import { ThemeToggle } from '@/components/chrome/ThemeToggle';
 import { FlowBoard, type FlowLayout } from '../market-flow/FlowBoard';
 import { useFitScrollerHeight } from '@/hooks/useFitScrollerHeight';
@@ -254,6 +255,7 @@ export function StrikeFlowPage({ universe, tabs }: StrikeFlowPageProps) {
     <div className="ui-flow oi-design ui-strike-flow" data-window={window} data-layout={phone ? 'phone' : fits ? 'desktop' : 'tablet'} data-fit={fits ? 'true' : undefined} ref={pageRef}>
       <h1 className="is-visually-hidden">Option Board · Momentum Flow</h1>
       <PageBar current="Option Board" crumbs={false} className="oi-design ui-flow-pagebar">{bar}</PageBar>
+      <DayPanel compact />
       {subTab === 'option-board' && !loading && !failed && <GammaOverlay profiles={gammaProfiles} />}
 
       {subTab === 'contracts-screener' ? (
