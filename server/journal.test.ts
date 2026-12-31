@@ -59,6 +59,9 @@ afterEach(() => {
 
 describe('resolveCard', () => {
   it('resolves a card built on the next-expiry block from its own December rows', () => {
+    const prevT = process.env.TGT1_PARTIAL, prevB = process.env.BE_TRAIL;
+    process.env.TGT1_PARTIAL = 'off'; process.env.BE_TRAIL = 'off';
+    try {
     const december = card({ id: `TMPV|${DATE}|DEC`, expiry: '2026-12-31' });
     const withNext = (t: number, decemberPremium: number) => ({
       date: DATE,
@@ -74,6 +77,7 @@ describe('resolveCard', () => {
     const neither = card({ id: `TMPV|${DATE}|X`, expiry: '2026-12-30' });
     const unresolved = resolveCard(neither, [withNext(AT, 9)]);
     expect(unresolved).toMatchObject({ status: 'open', mfe: 0, mae: 0 });
+    } finally { if (prevT===undefined) delete process.env.TGT1_PARTIAL; else process.env.TGT1_PARTIAL=prevT; if (prevB===undefined) delete process.env.BE_TRAIL; else process.env.BE_TRAIL=prevB; }
   });
 
   it('settles a bullish card at TGT1 before a later stop', () => {
@@ -84,7 +88,10 @@ describe('resolveCard', () => {
       snapshot(DATE, AT + 120_000, [optionRow(265, 0, 2)]),
     ]);
 
-    expect(result).toMatchObject({ status: 'tgt1', r: 1.22, tgt2: false, hitAt: AT + 60_000, minutes: 2 });
+    // NEW (owner 2026-12-31 TGT1-partial ship): TGT1 books 50% at 1.22R, the
+    // remainder's stop moves to entry, and the drop back to 2<entry closes the
+    // remainder flat — realized = 0.5*1.22 = 0.61R, NOT the old full 1.22R.
+    expect(result).toMatchObject({ status: 'closed', r: 0.61, hitAt: AT + 120_000, slBasis: 'be-trail', partial: { leg1R: 1.22 } });
   });
 
   it('settles a bearish card at SL with R -1', () => {
@@ -141,12 +148,40 @@ describe('resolveCard', () => {
   });
 
   it('skips minutes where the option row is absent and continues resolving', () => {
+    const prevT = process.env.TGT1_PARTIAL, prevB = process.env.BE_TRAIL;
+    process.env.TGT1_PARTIAL = 'off'; process.env.BE_TRAIL = 'off';
+    try {
     const result = resolveCard(card(), [
       snapshot(DATE, AT, []),
       snapshot(DATE, AT + 60_000, [optionRow(265, 0, 8)]),
     ]);
-
     expect(result).toMatchObject({ status: 'tgt1', hitAt: AT + 60_000, minutes: 2 });
+    } finally { if (prevT===undefined) delete process.env.TGT1_PARTIAL; else process.env.TGT1_PARTIAL=prevT; if (prevB===undefined) delete process.env.BE_TRAIL; else process.env.BE_TRAIL=prevB; }
+  });
+
+  it('TGT1-partial: remainder runs to TGT2 and grades the blended 50/50 R', () => {
+    const result = resolveCard(card(), [
+      snapshot(DATE, AT, [optionRow(265, 0, 5)]),
+      snapshot(DATE, AT + 60_000, [optionRow(265, 0, 8)]),   // TGT1 booked at 1.22R
+      snapshot(DATE, AT + 120_000, [optionRow(265, 0, 11)]), // TGT2 touched
+    ]);
+    // card(): entry 5, sl 2.75, tgt1 8.35 → 1.22R; tgt2 10.5 → (10.5-5)/2.75 = 2.0R
+    expect(result).toMatchObject({ status: 'tgt1', tgt2: true, partial: { leg1R: 1.22 } });
+    expect(result.r).toBeCloseTo(0.5 * 1.22 + 0.5 * 2.0, 2);
+  });
+
+  it('BE trail: MFE ≥25% of entry then round-trip to entry exits flat, not -1R', () => {
+    const prevT = process.env.TGT1_PARTIAL;
+    process.env.TGT1_PARTIAL = 'off';
+    try {
+      const result = resolveCard(card(), [
+        snapshot(DATE, AT, [optionRow(265, 0, 5)]),
+        snapshot(DATE, AT + 60_000, [optionRow(265, 0, 6.5)]), // MFE 1.5 ≥ 25%×5=1.25 → armed
+        snapshot(DATE, AT + 120_000, [optionRow(265, 0, 4.9)]),// back below entry → flat
+        snapshot(DATE, AT + 180_000, [optionRow(265, 0, 2)]),  // would be the old -1R SL
+      ]);
+      expect(result).toMatchObject({ status: 'closed', r: 0, slBasis: 'be-trail' });
+    } finally { if (prevT===undefined) delete process.env.TGT1_PARTIAL; else process.env.TGT1_PARTIAL=prevT; }
   });
 
   it('does not resolve a card against snapshots from a different date', () => {
@@ -168,6 +203,9 @@ describe('post-call follow-through evidence', () => {
   });
 
   it('keeps tracking TGT2 and a later stop without changing the first-exit journal result', () => {
+const prevTP = process.env.TGT1_PARTIAL, prevBE = process.env.BE_TRAIL;
+    process.env.TGT1_PARTIAL = 'off'; process.env.BE_TRAIL = 'off';
+    try {
     const candidate = followCard();
     const minutes = [reading(from, 100), reading(from + 60_000, 160), reading(from + 120_000, 195), reading(from + 180_000, 50)];
     expect(resolveCard(candidate, minutes)).toMatchObject({ status: 'tgt1', tgt2: false, hitAt: from + 60_000 });
@@ -176,7 +214,8 @@ describe('post-call follow-through evidence', () => {
       version: 1, source: 'raw', sequence: 'target-first', coverage: 'complete', sampleCount: 4, expectedMinutes: 4, missingMinutes: 0,
       range: { open: 100, high: 195, low: 50, close: 50 },
       touches: { tgt1: { at: from + 60_000, source: 'ltp' }, tgt2: { at: from + 120_000, source: 'ltp' }, sl: { at: from + 180_000, source: 'ltp' } },
-    });
+    });    } finally { if (prevTP===undefined) delete process.env.TGT1_PARTIAL; else process.env.TGT1_PARTIAL=prevTP; if (prevBE===undefined) delete process.env.BE_TRAIL; else process.env.BE_TRAIL=prevBE; }
+
   });
 
   it('records post-SL targets as later price movement, including for bought puts', () => {
@@ -260,6 +299,9 @@ describe('post-call follow-through evidence', () => {
   });
 
   it('keeps NIFTY 25400PE target-first when the post-entry day high crosses before the later stop quote', () => {
+const prevTP = process.env.TGT1_PARTIAL, prevBE = process.env.BE_TRAIL;
+    process.env.TGT1_PARTIAL = 'off'; process.env.BE_TRAIL = 'off';
+    try {
     const date = '2026-11-23';
     const candidate = {
       id: 'NIFTY|2026-11-23', at: 1795425754010, date, symbol: 'NIFTY', bias: 'bearish', side: 'PE',
@@ -285,7 +327,8 @@ describe('post-call follow-through evidence', () => {
         tgt1: { at: 1795426323643, after: 1795426265348, source: 'day-range' },
         sl: { at: 1795427343240, source: 'ltp' },
       },
-    });
+    });    } finally { if (prevTP===undefined) delete process.env.TGT1_PARTIAL; else process.env.TGT1_PARTIAL=prevTP; if (prevBE===undefined) delete process.env.BE_TRAIL; else process.env.BE_TRAIL=prevBE; }
+
   });
 
   it('starts futures evidence at the first full minute, excluding pre-call extremes and post-close candles', () => {
@@ -327,6 +370,9 @@ describe('post-call follow-through evidence', () => {
 
 describe('runJournal', () => {
   it('reads one date pass, persists outcomes atomically, and sends one summary', async () => {
+const prevTP = process.env.TGT1_PARTIAL, prevBE = process.env.BE_TRAIL;
+    process.env.TGT1_PARTIAL = 'off'; process.env.BE_TRAIL = 'off';
+    try {
     const dir = tempDir();
     const obsPath = join(dir, 'observations.json');
     const stopCard = card({ id: 'TMPV|DATE|PE', side: 'PE', strike: 260, bias: 'bearish' });
@@ -352,7 +398,8 @@ describe('runJournal', () => {
 
     const second = await runJournal({ obsPath, readMinute, now: closeAt(DATE) + 60_000, send });
     expect(second.skipped).toBe('already ran');
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);    } finally { if (prevTP===undefined) delete process.env.TGT1_PARTIAL; else process.env.TGT1_PARTIAL=prevTP; if (prevBE===undefined) delete process.env.BE_TRAIL; else process.env.BE_TRAIL=prevBE; }
+
   });
 
   it('enriches an existing outcome without changing its fields or losing newly written cards', async () => {
@@ -380,6 +427,9 @@ describe('runJournal', () => {
   });
 
   it('adds through-close tracking to new outcomes in the existing end-of-day pass', async () => {
+const prevTP = process.env.TGT1_PARTIAL, prevBE = process.env.BE_TRAIL;
+    process.env.TGT1_PARTIAL = 'off'; process.env.BE_TRAIL = 'off';
+    try {
     const date = '2026-11-23';
     const at = closeAt(date) - 120_000;
     const obsPath = join(tempDir(), 'observations.json');
@@ -400,7 +450,8 @@ describe('runJournal', () => {
       touches: { tgt2: { at: closeAt(date) + 3_000 } },
     });
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0][0]).toContain('🎯 1 हिट');
+    expect(send.mock.calls[0][0]).toContain('🎯 1 हिट');    } finally { if (prevTP===undefined) delete process.env.TGT1_PARTIAL; else process.env.TGT1_PARTIAL=prevTP; if (prevBE===undefined) delete process.env.BE_TRAIL; else process.env.BE_TRAIL=prevBE; }
+
   });
 
   it('can upgrade missing evidence in a later pass when raw captures become available', async () => {
@@ -418,6 +469,9 @@ describe('runJournal', () => {
   });
 
   it('reads only the matching nearest futures month and leaves the first-exit result/R unchanged', async () => {
+const prevTP = process.env.TGT1_PARTIAL, prevBE = process.env.BE_TRAIL;
+    process.env.TGT1_PARTIAL = 'off'; process.env.BE_TRAIL = 'off';
+    try {
     const date = '2026-11-27';
     const at = closeAt(date) - 180_000 + 23_000;
     const obsPath = join(tempDir(), 'observations.json');
@@ -441,10 +495,14 @@ describe('runJournal', () => {
     const { followThrough, ...legacy } = stored;
     expect(legacy).toEqual(resolveCard(candidate, minutes));
     expect(followThrough.futures).toEqual({ high: 330, low: 295, from: closeAt(date) - 120_000, to: closeAt(date) });
-    expect(readFuturesSnapshot).toHaveBeenCalledExactlyOnceWith('TMPV', date);
+    expect(readFuturesSnapshot).toHaveBeenCalledExactlyOnceWith('TMPV', date);    } finally { if (prevTP===undefined) delete process.env.TGT1_PARTIAL; else process.env.TGT1_PARTIAL=prevTP; if (prevBE===undefined) delete process.env.BE_TRAIL; else process.env.BE_TRAIL=prevBE; }
+
   });
 
   it('keeps settling outcomes when persisted futures cannot be read', async () => {
+const prevTP = process.env.TGT1_PARTIAL, prevBE = process.env.BE_TRAIL;
+    process.env.TGT1_PARTIAL = 'off'; process.env.BE_TRAIL = 'off';
+    try {
     const date = '2026-12-02';
     const at = closeAt(date) - 120_000;
     const obsPath = join(tempDir(), 'observations.json');
@@ -456,7 +514,8 @@ describe('runJournal', () => {
       readFuturesSnapshot: () => { throw new Error('Invalid persisted futures'); },
     });
     expect(JSON.parse(readFileSync(obsPath, 'utf8')).cards[0].outcome).toMatchObject({ status: 'tgt1', r: 1.22, followThrough: { futures: null } });
-    expect(log).toHaveBeenCalledWith(expect.stringContaining('journal futures unavailable'));
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('journal futures unavailable'));    } finally { if (prevTP===undefined) delete process.env.TGT1_PARTIAL; else process.env.TGT1_PARTIAL=prevTP; if (prevBE===undefined) delete process.env.BE_TRAIL; else process.env.BE_TRAIL=prevBE; }
+
   });
 });
 

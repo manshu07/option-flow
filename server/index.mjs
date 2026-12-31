@@ -1049,6 +1049,34 @@ async function build() {
             watches: result.watches,
             now: at,
             log,
+            chopGate: (() => {
+              // Chop-day gate (owner 2026-12-31 ship; his VWAP four-read
+              // framework as a generation gate): NIFTY futures hugging session
+              // VWAP with ≥4 crossings = both-direction graveyard (Dec-03: 13
+              // eod losses CE AND PE ≈ −3R). Futures minutes → VWAP of typical
+              // price, crossings counted across the session.
+              try {
+                const fut = provider.futuresFor?.('NIFTY');
+                const candles = Array.isArray(fut?.minutes) ? fut.minutes : (Array.isArray(fut) ? fut : null);
+                if (!candles || candles.length < 30) return null;
+                let vwapNum = 0; let vwapDen = 0; let crossings = 0; let above = null;
+                for (const c of candles) {
+                  const typical = (Number(c.high) + Number(c.low) + Number(c.close)) / 3;
+                  const vol = Number(c.volume) || 1;
+                  vwapNum += typical * vol; vwapDen += vol;
+                  const vwap = vwapNum / vwapDen;
+                  const isAbove = c.close > vwap;
+                  if (above !== null && isAbove !== above) crossings += 1;
+                  above = isAbove;
+                }
+                const vwap = vwapNum / vwapDen;
+                const last = Number(candles.at(-1).close);
+                const distPct = vwap > 0 ? Math.abs(last / vwap - 1) * 100 : 0;
+                const chop = crossings >= 4 && distPct <= 0.15;
+                if (chop) log(`advisor chop gate: vwap ${vwap.toFixed(1)} last ${last} dist ${distPct.toFixed(2)}% crossings ${crossings} — new cards paused`);
+                return chop ? { vwap, distPct, crossings } : null;
+              } catch { return null; }
+            })(),
             readFuturesSnapshot: (symbol, date) => readFutures(SCAN_DIR, date, symbol),
             pcrShiftFor: (symbol, timestamp) => pcrHistory.shiftFor(symbol, timestamp),
             sectorFor: symbol => ORB_SECTORS.get(symbol) ?? null,

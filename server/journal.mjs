@@ -67,9 +67,12 @@ function round2(value) {
   return Math.round(value * 100) / 100;
 }
 
-function outcome(status, { r = null, mfe = 0, mae = 0, tgt2 = false, hitAt = null, minutes = 0, computedAt, day = null, closePremium = null, closeR = null, slBasis = null }) {
+function outcome(status, { r = null, mfe = 0, mae = 0, tgt2 = false, hitAt = null, minutes = 0, computedAt, day = null, closePremium = null, closeR = null, slBasis = null, partial = null }) {
   const base = { status, r, mfe: round2(mfe), mae: round2(mae), tgt2, hitAt, minutes, computedAt };
   if (slBasis) base.slBasis = slBasis;
+  // TGT1-partial book (owner 2026-12-31): leg-1 realized-R state carried on
+  // open outcomes so the EOD closer can blend the remainder's close.
+  if (partial) base.partial = partial;
   // A swing card carries which session settled it, and its mark when still open.
   if (day) base.day = day;
   if (closePremium != null) base.closePremium = closePremium;
@@ -114,6 +117,18 @@ export function resolveCard(card, minutes) {
   const denominator = card.entry - card.sl;
   const tgt1R = denominator > 0 ? round2((card.tgt1 - card.entry) / denominator) : null;
   const bearish = card.bias === 'bearish';
+  // TGT1-partial (owner 2026-12-31, backtest: winner avg +0.47R, TGT2 touched
+  // on only 5 cards): 50% books at TGT1, remainder's stop moves to ENTRY and
+  // runs for TGT2 / EOD close. BE trail pre-TGT1: once MFE reaches
+  // BE_TRAIL_MFE_PCT% of entry premium, a round-trip back to entry exits flat
+  // instead of full −1R (7 Dec losers had MFE 3–27 pts then died at −1R).
+  const partialOn = process.env.TGT1_PARTIAL !== 'off';
+  const beOn = process.env.BE_TRAIL !== 'off';
+  const beTrigger = card.entry > 0 ? card.entry * (Number(process.env.BE_TRAIL_MFE_PCT ?? 25) / 100) : Infinity;
+  let beArmed = false;
+  let partial = null; // { leg1R }
+  const favorableOf = premium => (bearish ? card.entry - premium : premium - card.entry);
+  const tgt2R = denominator > 0 && Number.isFinite(card.tgt2) ? round2((card.tgt2 - card.entry) / denominator) : null;
 
   for (let index = 0; index < snapshots.length; index++) {
     const snapshot = snapshots[index];
@@ -128,8 +143,7 @@ export function resolveCard(card, minutes) {
     const high = Math.max(premium, Number.isFinite(row[14]) ? row[14] : premium);
     const low = Math.min(premium, Number.isFinite(row[15]) ? row[15] : premium);
     const stopRangeHit = previousLow != null && previousLow > card.sl && low <= card.sl;
-    const targetRangeHit = previousHigh != null && previousHigh < card.tgt1 && high >= card.tgt1;
-    const targetHit = premium >= card.tgt1 || targetRangeHit;
+    const targetHit = !partial && (premium >= card.tgt1 || (previousHigh != null && previousHigh < card.tgt1 && high >= card.tgt1));
     const target2Hit = premium >= card.tgt2 || (previousHigh != null && previousHigh < card.tgt2 && high >= card.tgt2);
 
     // SL_EVAL=close5 (owner policy 2026-11-26): the stop fires only when a
@@ -137,8 +151,29 @@ export function resolveCard(card, minutes) {
     // The target stays touch-based ("target hit means hit"). The pending
     // bucket closes the moment the first snapshot of the NEXT bucket arrives.
     if (process.env.SL_EVAL === 'close5') {
-      if (targetHit) {
+      if (targetHit && !partialOn) {
         return outcome('tgt1', { r: tgt1R, mfe, mae, tgt2: target2Hit, hitAt: snapshot.t, minutes: index + 1, computedAt: snapshot.t });
+      }
+      if (targetHit && partialOn && tgt1R != null) {
+        // Leg-1 (50%) books at TGT1; the remainder now runs with its stop at
+        // ENTRY toward TGT2/EOD (owner 2026-12-31 TGT1-partial ship).
+        if (target2Hit && tgt2R != null) return outcome('tgt1', { r: round2(0.5 * tgt1R + 0.5 * tgt2R), mfe, mae, tgt2: true, hitAt: snapshot.t, minutes: index + 1, computedAt: snapshot.t, partial: { leg1R: tgt1R } });
+        partial = { leg1R: tgt1R };
+      }
+      if (beOn && !beArmed && !partial && mfe >= beTrigger) beArmed = true;
+      if (partial) {
+        // Phase 2: TGT2 touch books the remainder (blended 50/50 R)…
+        if (target2Hit && tgt2R != null) return outcome('tgt1', { r: round2(0.5 * tgt1R + 0.5 * tgt2R), mfe, mae, tgt2: true, hitAt: snapshot.t, minutes: index + 1, computedAt: snapshot.t, partial });
+        // …and the remainder stop is ENTRY (favorable back to zero closes it).
+        const bucket = Math.floor(snapshot.t / (5 * 60_000));
+        if (pendingBucket && pendingBucket.bucket !== bucket && favorableOf(pendingBucket.premium) <= 0) {
+          return outcome('closed', { r: round2(0.5 * tgt1R), mfe, mae, hitAt: snapshot.t, minutes: index + 1, computedAt: snapshot.t, slBasis: 'be-trail', partial });
+        }
+      } else if (beArmed) {
+        const bucket = Math.floor(snapshot.t / (5 * 60_000));
+        if (pendingBucket && pendingBucket.bucket !== bucket && favorableOf(pendingBucket.premium) <= 0) {
+          return outcome('closed', { r: 0, mfe, mae, hitAt: snapshot.t, minutes: index + 1, computedAt: snapshot.t, slBasis: 'be-trail' });
+        }
       }
       const bucket = Math.floor(snapshot.t / (5 * 60_000));
       if (pendingBucket && pendingBucket.bucket !== bucket) {
@@ -146,9 +181,13 @@ export function resolveCard(card, minutes) {
         // buy-only CE/PE): the stop breaches when the premium CLOSES BELOW it
         // — for CE and PE alike. The old bearish-inverted check marked every
         // recovering PE card as SL (the historic PE SL-factory).
-        const breached = pendingBucket.premium <= card.sl;
-        if (breached) {
+        const stopLevel = partial ? card.entry : card.sl;
+        const breached = pendingBucket.premium <= stopLevel;
+        if (breached && !partial) {
           return outcome('sl', { r: -1, mfe, mae, hitAt: pendingBucket.t, minutes: index + 1, computedAt: snapshot.t, slBasis: '5min-close' });
+        }
+        if (breached && partial) {
+          return outcome('closed', { r: round2(0.5 * tgt1R), mfe, mae, hitAt: pendingBucket.t, minutes: index + 1, computedAt: snapshot.t, slBasis: 'be-trail', partial });
         }
       }
       pendingBucket = { bucket, premium, t: snapshot.t };
@@ -157,13 +196,21 @@ export function resolveCard(card, minutes) {
       continue;
     }
 
-    const stopHit = premium <= card.sl || stopRangeHit;
+    const stopHit = !partial && (premium <= card.sl || stopRangeHit);
 
     if (stopHit && targetHit) {
       return outcome('ambiguous', { r: -1, mfe, mae, tgt2: target2Hit, hitAt: snapshot.t, minutes: index + 1, computedAt: snapshot.t });
     }
     if (stopHit) return outcome('sl', { r: -1, mfe, mae, hitAt: snapshot.t, minutes: index + 1, computedAt: snapshot.t });
-    if (targetHit) return outcome('tgt1', { r: tgt1R, mfe, mae, tgt2: target2Hit, hitAt: snapshot.t, minutes: index + 1, computedAt: snapshot.t });
+    if (targetHit && !partialOn) return outcome('tgt1', { r: tgt1R, mfe, mae, tgt2: target2Hit, hitAt: snapshot.t, minutes: index + 1, computedAt: snapshot.t });
+    if (targetHit && partialOn && tgt1R != null) {
+      if (target2Hit && tgt2R != null) return outcome('tgt1', { r: round2(0.5 * tgt1R + 0.5 * tgt2R), mfe, mae, tgt2: true, hitAt: snapshot.t, minutes: index + 1, computedAt: snapshot.t, partial: { leg1R: tgt1R } });
+      partial = { leg1R: tgt1R };
+    }
+    if (partial && target2Hit && tgt2R != null) return outcome('tgt1', { r: round2(0.5 * tgt1R + 0.5 * tgt2R), mfe, mae, tgt2: true, hitAt: snapshot.t, minutes: index + 1, computedAt: snapshot.t, partial });
+    if (partial && favorable <= 0) return outcome('closed', { r: round2(0.5 * tgt1R), mfe, mae, hitAt: snapshot.t, minutes: index + 1, computedAt: snapshot.t, slBasis: 'be-trail', partial });
+    if (beOn && !beArmed && !partial && mfe >= beTrigger) beArmed = true;
+    if (!partial && beArmed && favorable <= 0) return outcome('closed', { r: 0, mfe, mae, hitAt: snapshot.t, minutes: index + 1, computedAt: snapshot.t, slBasis: 'be-trail' });
 
     previousHigh = high;
     previousLow = low;
@@ -175,11 +222,13 @@ export function resolveCard(card, minutes) {
   // bearish-conditional version here fired "SL" on every PE card whose
   // premium sat above its stop, i.e. instantly, 2026-12-03 12:31 pass).
   if (process.env.SL_EVAL === 'close5' && pendingBucket) {
-    const breached = pendingBucket.premium <= card.sl;
-    if (breached) return outcome('sl', { r: -1, mfe, mae, hitAt: pendingBucket.t, minutes: snapshots.length, computedAt: pendingBucket.t, slBasis: '5min-close' });
+    const stopLevel = partial ? card.entry : card.sl;
+    const breached = pendingBucket.premium <= stopLevel;
+    if (breached && !partial) return outcome('sl', { r: -1, mfe, mae, hitAt: pendingBucket.t, minutes: snapshots.length, computedAt: pendingBucket.t, slBasis: '5min-close' });
+    if (breached && partial) return outcome('closed', { r: round2(0.5 * tgt1R), mfe, mae, hitAt: pendingBucket.t, minutes: snapshots.length, computedAt: pendingBucket.t, slBasis: 'be-trail', partial });
   }
 
-  return outcome('open', { mfe, mae, minutes: snapshots.length, computedAt: snapshots.at(-1).t });
+  return outcome('open', { mfe, mae, minutes: snapshots.length, computedAt: snapshots.at(-1).t, partial });
 }
 
 /**
@@ -546,15 +595,21 @@ export function eodCloseOutcome(card, base, snapshots, candles, prevClose, now) 
   const closePremium = lastRow ? lastRow[2] : null;
   const denominator = (card.entry - card.sl) || null;
   const dayVerdict = dayVerdictFromCandles(candles, prevClose);
+  const closeR = closePremium != null && denominator > 0
+    ? round2((card.bias === 'bearish' ? card.entry - closePremium : closePremium - card.entry) / denominator)
+    : null;
+  // TGT1-partial (owner 2026-12-31): leg-1 already realized 50% at TGT1 — the
+  // EOD mark grades only the REMAINING half: r = 0.5*leg1R + 0.5*closeR.
+  const blendedR = base?.partial && base.partial.leg1R != null && closeR != null
+    ? round2(0.5 * base.partial.leg1R + 0.5 * closeR)
+    : closeR;
   return {
     ...base,
     status: 'eod',
     eod: true,
     dayVerdict,
     closePremium,
-    r: closePremium != null && denominator > 0
-      ? round2((card.bias === 'bearish' ? card.entry - closePremium : closePremium - card.entry) / denominator)
-      : null,
+    r: blendedR,
     computedAt: later.at(-1)?.t ?? sessionCloseAt(card.date) ?? now,
   };
 }

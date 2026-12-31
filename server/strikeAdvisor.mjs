@@ -347,7 +347,7 @@ export function advisorDecisions(watches, answers, { qualityYes = QUALITY_YES, p
         regime: chosen.regime ?? null,
         flipLevel: chosen.flipLevel ?? null,
         pin: chosen.gammaPin ?? null,
-        notes: [chosen.pinNote, chosen.stopNote].filter(Boolean),
+        notes: [chosen.pinNote, chosen.stopNote, 'Exit plan: TGT1 pe 50% book — SL entry pe shift, baaki TGT2/EOD pe'].filter(Boolean),
       } : null,
       quality,
       strikePickProbability: pick.probabilities[pick.choice],
@@ -355,6 +355,7 @@ export function advisorDecisions(watches, answers, { qualityYes = QUALITY_YES, p
       delta: Number.isFinite(chosen.delta) ? chosen.delta : null,
       iv: Number.isFinite(chosen.iv) ? chosen.iv : null,
       atr: null,
+      exitPlan: 'tgt1-partial-50',
       disclaimer: DISCLAIMER,
     });
   }
@@ -1321,7 +1322,7 @@ async function enrichWithFuturesAtr(cards, { readFuturesSnapshot, sessionDate, n
  * One advisor pass over the triage's watch list. Never throws; every failure
  * is logged and the observations file keeps its previous content.
  */
-export async function runAdvisor(market, { obsPath, watches, now = Date.now(), log = () => {}, ask = askTypeSafe, configured = typesafeConfigured, send = sendTelegramObservationCard, getLive = () => null, readFuturesSnapshot = () => null, pcrShiftFor = null, sectorFor = null, subscriberChatIds = [], sendSubscriber = (text, chatId) => sendTelegram(text, { chatId, parseMode: 'HTML', retry: true }), sendUpgrade = text => sendTelegram(text, { parseMode: 'HTML', retry: true }) } = {}) {
+export async function runAdvisor(market, { obsPath, watches, now = Date.now(), log = () => {}, ask = askTypeSafe, configured = typesafeConfigured, send = sendTelegramObservationCard, getLive = () => null, readFuturesSnapshot = () => null, pcrShiftFor = null, sectorFor = null, chopGate = null, subscriberChatIds = [], sendSubscriber = (text, chatId) => sendTelegram(text, { chatId, parseMode: 'HTML', retry: true }), sendUpgrade = text => sendTelegram(text, { parseMode: 'HTML', retry: true }) } = {}) {
   const sessionDate = typeof market?.date === 'string' ? market.date : null;
   if (!configured()) return { skipped: 'not configured' };
   if (!inFireWindow(now)) return { skipped: 'outside fire window' };
@@ -1666,6 +1667,47 @@ export async function runAdvisor(market, { obsPath, watches, now = Date.now(), l
         log(`advisor daily cap: dropped ${dropped.symbol} ${dropped.strike}${dropped.side} (quality ${dropped.quality ?? '—'})`);
       }
       laneCards.length = maxCards;
+    }
+
+    // Same-side SL cap (owner 2026-12-31 "sab ship krdo", backtest on Dec-2026
+    // resolved cards: −16.0R → −2.0R, +14R saved by skipping the 14 SLs beyond
+    // 3/day/side — the Dec-02 cluster alone was 17 PE SLs ≈ −17R fighting an
+    // up-tape). Once a session has ≥ SAME_SIDE_SL_CAP resolved SLs on one
+    // side, new same-side cards pause for the day. 0 disables.
+    const slCap = Number(process.env.SAME_SIDE_SL_CAP ?? 3);
+    if (slCap > 0 && laneCards.length) {
+      const today = card0Date();
+      const slBySide = new Map();
+      for (const card of existingForDedupe) {
+        const outcome = card.outcome || {};
+        if (outcome.status !== 'sl') continue;
+        if (String(card.date ?? '').slice(0, 10) !== today) continue;
+        const key = card.side === 'PE' ? 'PE' : 'CE';
+        slBySide.set(key, (slBySide.get(key) ?? 0) + 1);
+      }
+      const kept = [];
+      for (const c of laneCards) {
+        const key = c.side === 'PE' ? 'PE' : 'CE';
+        if ((slBySide.get(key) ?? 0) >= slCap) {
+          try { sectorBudget.release(c); } catch { }
+          log(`advisor same-side cap: dropped ${c.symbol} ${c.strike}${c.side} (${key} already ${slBySide.get(key) ?? 0} SL today, cap ${slCap})`);
+          continue;
+        }
+        kept.push(c);
+      }
+      laneCards.length = 0;
+      laneCards.push(...kept);
+    }
+
+    // Chop-day gate (owner 2026-12-31): index hugging VWAP with ≥4 crossings —
+    // both-direction graveyard (Dec-03 pattern). Pauses ALL new cards this
+    // pass; existing cards keep managing normally.
+    if (chopGate && laneCards.length) {
+      for (const dropped of laneCards) {
+        try { sectorBudget.release(dropped); } catch { }
+        log(`advisor chop gate: dropped ${dropped.symbol} ${dropped.strike}${dropped.side} (index chop: ${chopGate.crossings} VWAP crossings, ${chopGate.distPct?.toFixed?.(2)}% from VWAP)`);
+      }
+      laneCards.length = 0;
     }
 
     // Confluence tag (owner 2026-12-07: "dono agar same stock de to tag dena"):
