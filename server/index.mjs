@@ -2093,7 +2093,7 @@ async function handle(req, res) {
     try {
       if (!state.dayStatsAt || Date.now() - state.dayStatsAt > 30_000) {
         const session = getLatestTradingSessionDate(new Date(now()));
-        const cards = loadObservations() ?? [];
+        const cards = loadObservations(path.join(DATA_DIR, 'observations.json')) ?? [];
         state.dayStats = computeDayStats(cards, String(session).slice(0, 10), gateStats);
         state.dayStats.minutes = (readMinutes(session) ?? []).length;
         state.dayStats.passMs = [...(state.passMs ?? [])];
