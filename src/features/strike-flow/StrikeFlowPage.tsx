@@ -82,6 +82,7 @@ export function StrikeFlowPage({ universe, tabs }: StrikeFlowPageProps) {
   const [futuresBySymbol, setFuturesBySymbol] = useState<ReadonlyMap<string, FuturesSeries>>(new Map());
   const [retry, setRetry] = useState(0);
   const forceNextFetch = useRef(false);
+  const prevScopeKey = useRef('');
 
   // Stable identity: a fresh array here would re-trigger the fetch loop every render.
   const activeStock = stock || stocks[0]?.symbol || '';
@@ -97,10 +98,18 @@ export function StrikeFlowPage({ universe, tabs }: StrikeFlowPageProps) {
     const controller = new AbortController();
     const force = forceNextFetch.current;
     forceNextFetch.current = false;
-    setPayloads(null);
-    setUnavailableSymbols([]);
-    setFailedSymbols([]);
-    setFuturesBySymbol(new Map());
+    // Only BLANK the board when the scope/date actually changed — a 60s poll
+    // refresh keeps the previous payloads on screen until the new ones land
+    // (owner 2026-12-31: poll-flicker would make the board look "not loaded").
+    const scopeKey = `${scope}|${stockScope}|${date}`;
+    const scopeChanged = prevScopeKey.current !== scopeKey;
+    prevScopeKey.current = scopeKey;
+    if (scopeChanged) {
+      setPayloads(null);
+      setUnavailableSymbols([]);
+      setFailedSymbols([]);
+      setFuturesBySymbol(new Map());
+    }
     setLoading(true);
     setFailed(false);
     void fetchStrikeFlows(symbols, { date, signal: controller.signal, force }).then(result => {
@@ -140,7 +149,23 @@ export function StrikeFlowPage({ universe, tabs }: StrikeFlowPageProps) {
         setFailed(true);
         setLoading(false);
       });
-    return () => controller.abort();
+    // Auto-refresh (owner 2026-12-31 "everyday same story — board not loaded"):
+    // the board used to fetch ONCE on mount, so after every morning server
+    // restart the open tab sat stale until a manual reload. Poll every 60s
+    // while the tab is visible (server reads are incremental and cheap — warm
+    // all-index ~20ms) and refetch immediately when the tab becomes visible.
+    const poll = globalThis.setInterval(() => {
+      if (document.visibilityState === 'visible' && !controller.signal.aborted) setRetry(r => r + 1);
+    }, 60_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && !controller.signal.aborted) setRetry(r => r + 1);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      controller.abort();
+      globalThis.clearInterval(poll);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [scope, date, retry, symbols]);
 
   const board = useMemo(
