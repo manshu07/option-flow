@@ -1407,6 +1407,10 @@ async function loadSymbolEntry(date, symbol, minutes) {
     entry = { symbol, date, minuteCount: 0, spot: [], spotPrevClose: null, expiry: null, strikes: new Map() };
     symbolFlowCache.set(key, entry);
     if (symbolFlowCache.size > SYMBOL_FLOW_CACHE_LIMIT) symbolFlowCache.delete(symbolFlowCache.keys().next().value);
+    // Diagnostic (2027-01-01: a poisoned empty entry blocked strikes all
+    // morning — 64 keys, zero series, minuteCount frozen). Who creates the
+    // entry, with how much total: boot-warm archive path vs live minutes.
+    log(`strike entry created: ${key} total=${total} source=${session ? 'archive' : 'minutes'}`);
   }
   for (let index = consumed; index < total; index++) {
     let file = null;
