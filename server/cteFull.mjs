@@ -245,9 +245,17 @@ export function cteFull({ intraday, daily, o = {} }) {
   const row5 = tfs['5'] ? tfVerdict(tfs['5'], o) : null;
   const ax = row5?.core?.adxState ?? null;
   const b5 = tfs['5'];
-  const ma90 = maLine(b5 ?? [], 90, 'EMA');
-  const ma200 = maLine(b5 ?? [], 200, 'EMA');
-  const cross = ma90.enough && ma200.enough ? (ma90.ma > ma200.ma ? 'Golden ✨' : 'Death 💀') : '—';
+  // Cross MAs (owner pine: MA90/EMA200 on the chart TF). The 5m chart-TF cross
+  // needs 205 clean bars — our archive window can be shorter (COFORGE 156), and
+  // a seeded EMA200 on 156 bars DIVERGES from TV's full-history value (it said
+  // Death where TV said Golden — a wrong verdict, not a rounding). The Quick
+  // View cross therefore reads the DAILY MA90/MA200 (fut-daily 493 rows → full
+  // warm-up, zero approximation, matches the institutional Golden/Death
+  // definition). Chart-TF seeded cross kept as crossChartTf for reference.
+  const ma90 = maLine(tfs.D ?? [], 90, 'EMA');
+  const ma200 = maLine(tfs.D ?? [], 200, 'EMA');
+  const cross = ma90.enough && ma200.enough ? (ma90.ma > ma200.ma ? 'Golden ✨' : 'Death 💀') : maLine(b5 ?? [], 90, 'EMA', { relaxWarm: true }).enough && maLine(b5 ?? [], 200, 'EMA', { relaxWarm: true }).enough ? (maLine(b5 ?? [], 90, 'EMA', { relaxWarm: true }).ma > maLine(b5 ?? [], 200, 'EMA', { relaxWarm: true }).ma ? 'Golden ✨ (5m approx)' : 'Death 💀 (5m approx)') : '—';
+  const crossChartTf = maLine(b5 ?? [], 90, 'EMA', { relaxWarm: true }).enough && maLine(b5 ?? [], 200, 'EMA', { relaxWarm: true }).enough ? (maLine(b5 ?? [], 90, 'EMA', { relaxWarm: true }).ma > maLine(b5 ?? [], 200, 'EMA', { relaxWarm: true }).ma ? 'Golden ✨' : 'Death 💀') : '—';
   const atr = atrOf(b5 ?? [], 14);
   const entry = row5?.core?.enough ? row5.core.compMA : null;
   const long = dir === 'bullish';
@@ -255,7 +263,7 @@ export function cteFull({ intraday, daily, o = {} }) {
     ? { entry: round2(entry), sl: round2(long ? entry - atr * 1.5 : entry + atr * 1.5), t1: round2(long ? entry + atr * 2 : entry - atr * 2), t2: round2(long ? entry + atr * 3 : entry - atr * 3), atr: round2(atr) }
     : null;
   const signal = bull && macroBull >= 2 && mediumBull >= 2 ? (score >= 20 ? '⬆⬆ STRONG BUY' : '⬆ BUY') : !bull && macroBear >= 2 && mediumBear >= 2 ? (score >= 20 ? '⬇⬇ STRONG SELL' : '⬇ SELL') : '◆ WAIT';
-  const quickView = { signal, score: `${score}/36`, size, macro: `${macroBull}/3 MN+W+D`, macroBull, macroBear, medium: `${mediumBull}/2 4H+1H`, mediumBull, mediumBear, adx: adxLabel(ax), cross, levels };
+  const quickView = { signal, score: `${score}/36`, size, macro: `${macroBull}/3 MN+W+D`, macroBull, macroBear, medium: `${mediumBull}/2 4H+1H`, mediumBull, mediumBear, adx: adxLabel(ax), cross, crossChartTf, levels };
   // pullback detector on the entry TF (5m)
   const pb = pullback(b5, o);
   return { score, max: 36, size, dir, bullVotes, bearVotes, elder, perTf, pullback: pb, quickView };
