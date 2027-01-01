@@ -148,18 +148,19 @@ export function cteCore(bars, o = {}) {
 }
 
 // ── layers ───────────────────────────────────────────────────────────────────
-export function gmma(barsC) {
+export function gmma(barsC, o = {}) {
   const src = closes(barsC);
-  if (src.length < 405) return { enough: false };
+  const relax = Boolean(o?.relaxWarm);
+  if (src.length < (relax ? 40 : 405)) return { enough: false };
   const g = [3, 7, 10, 12, 15, 400].map(n => ema(src, n));
   const i = src.length - 1;
   const bull = g[0][i] > g[1][i] && g[1][i] > g[2][i] && g[2][i] > g[3][i] && g[3][i] > g[4][i] && g[4][i] > g[5][i];
   const bear = g[0][i] < g[1][i] && g[1][i] < g[2][i] && g[2][i] < g[3][i] && g[3][i] < g[4][i] && g[4][i] < g[5][i];
   return { enough: true, bull, bear };
 }
-export function maLine(barsC, n, type = 'EMA') {
+export function maLine(barsC, n, type = 'EMA', o = {}) {
   const src = closes(barsC);
-  if (src.length < n + 5) return { enough: false };
+  if (src.length < (o?.relaxWarm ? Math.max(30, Math.floor(n * 0.2)) : n + 5)) return { enough: false };
   const ma = calcMa(src, n, type);
   const i = src.length - 1;
   return { enough: true, bull: src[i] > ma[i], bear: src[i] < ma[i] };
@@ -183,9 +184,9 @@ export function tfVerdict(barsC, o = {}) {
     ? (core.emaBull && core.wmaBull ? 1 : core.emaBear && core.wmaBear ? -1
       : (core.slopeState > 0 && core.diState > 0) ? 1 : (core.slopeState < 0 && core.diState < 0) ? -1 : 0)
     : null;
-  const gm = gmma(barsC);
-  const ma1 = maLine(barsC, o.ma1Period ?? 90, o.ma1Type ?? 'EMA');
-  const ma2 = maLine(barsC, o.ma2Period ?? 200, o.ma2Type ?? 'EMA');
+  const gm = gmma(barsC, o);
+  const ma1 = maLine(barsC, o.ma1Period ?? 90, o.ma1Type ?? 'EMA', o);
+  const ma2 = maLine(barsC, o.ma2Period ?? 200, o.ma2Type ?? 'EMA', o);
   const gan = gannHiLo(barsC, o.gannPeriod ?? 10);
   const layers = {
     core: coreDir, gmma: gm.enough ? (gm.bull ? 1 : gm.bear ? -1 : 0) : null,
@@ -213,10 +214,12 @@ export function cteFull({ intraday, daily, o = {} }) {
     if (daily.length > 200) { tfs.W = groupDaily(daily, 'W'); tfs.M = groupDaily(daily, 'M'); }
   }
   const perTf = {};
+  const oW = { ...o, relaxWarm: true };
   let score = 0, bullVotes = 0, bearVotes = 0;
   for (const [tf, bars] of Object.entries(tfs)) {
-    const v = tfVerdict(bars, o);
-    perTf[tf] = { dir: v.dir, layers: v.layers, bars: v.core.enough ? v.core.bars : 0, adx: v.core.enough ? v.core.adx : null, enough: v.core.enough || v.layers.gmma != null || v.layers.ma1 != null };
+    const oTf = (tf === 'W' || tf === 'M') ? oW : o;
+    const v = tfVerdict(bars, oTf);
+    perTf[tf] = { dir: v.dir, layers: v.layers, bars: v.core.enough ? v.core.bars : 0, adx: v.core.enough ? v.core.adx : null, enough: v.core.enough || v.layers.gmma != null || v.layers.ma1 != null, relaxWarm: tf === 'W' || tf === 'M' };
     if (!perTf[tf].enough) continue;
     if (v.dir > 0) { score += TF_WEIGHT[tf]; bullVotes += 1; }
     else if (v.dir < 0) { score += TF_WEIGHT[tf]; bearVotes += 1; }
@@ -227,11 +230,43 @@ export function cteFull({ intraday, daily, o = {} }) {
   if (score >= 28) size = 'Full';
   else if (score >= 20) size = 'Half';
   else if (score >= 12) size = 'Quarter';
-  // pullback detector on the entry TF (5m)
-  const b5 = tfs['5'];
-  const pb = pullback(b5, o);
+  // ── Quick View (owner pine v3.2.2 dashboard parity, COFORGE-layout, 2027-01-01) ──
   const dir = bull ? 'bullish' : 'bearish';
-  return { score, max: 36, size, dir, bullVotes, bearVotes, elder, perTf, pullback: pb };
+  const macroBull = (perTf.M?.dir > 0 ? 1 : 0) + (perTf.W?.dir > 0 ? 1 : 0) + (perTf.D?.dir > 0 ? 1 : 0);
+  const macroBear = (perTf.M?.dir < 0 ? 1 : 0) + (perTf.W?.dir < 0 ? 1 : 0) + (perTf.D?.dir < 0 ? 1 : 0);
+  const mediumBull = (perTf['240']?.dir > 0 ? 1 : 0) + (perTf['60']?.dir > 0 ? 1 : 0);
+  const mediumBear = (perTf['240']?.dir < 0 ? 1 : 0) + (perTf['60']?.dir < 0 ? 1 : 0);
+  const row5 = tfs['5'] ? tfVerdict(tfs['5'], o) : null;
+  const ax = row5?.core?.adxState ?? null;
+  const b5 = tfs['5'];
+  const ma90 = maLine(b5 ?? [], 90, 'EMA');
+  const ma200 = maLine(b5 ?? [], 200, 'EMA');
+  const cross = ma90.enough && ma200.enough ? (ma90.ma > ma200.ma ? 'Golden ✨' : 'Death 💀') : '—';
+  const atr = atrOf(b5 ?? [], 14);
+  const entry = row5?.core?.enough ? row5.core.compMA : null;
+  const long = dir === 'bullish';
+  const levels = entry != null && atr != null
+    ? { entry: round2(entry), sl: round2(long ? entry - atr * 1.5 : entry + atr * 1.5), t1: round2(long ? entry + atr * 2 : entry - atr * 2), t2: round2(long ? entry + atr * 3 : entry - atr * 3), atr: round2(atr) }
+    : null;
+  const signal = bull && macroBull >= 2 && mediumBull >= 2 ? (score >= 20 ? '⬆⬆ STRONG BUY' : '⬆ BUY') : !bull && macroBear >= 2 && mediumBear >= 2 ? (score >= 20 ? '⬇⬇ STRONG SELL' : '⬇ SELL') : '◆ WAIT';
+  const quickView = { signal, score: `${score}/36`, size, macro: `${macroBull}/3 MN+W+D`, macroBull, macroBear, medium: `${mediumBull}/2 4H+1H`, mediumBull, mediumBear, adx: adxLabel(ax), cross, levels };
+  // pullback detector on the entry TF (5m)
+  const pb = pullback(b5, o);
+  return { score, max: 36, size, dir, bullVotes, bearVotes, elder, perTf, pullback: pb, quickView };
+}
+
+const round2 = v => Math.round(v * 100) / 100;
+function adxLabel(ax) {
+  return ax === 2 ? '⬆⬆ Strongest' : ax === 1 ? '⬆ Strong' : ax === 0 ? '➡ Moderate' : ax === -1 ? '⬇ Weak' : ax === -2 ? '⬇⬇ Weakest' : '—';
+}
+function atrOf(bars, n) {
+  if (!Array.isArray(bars) || bars.length < n + 2) return null;
+  const trs = bars.slice(1).map((b, i) => {
+    const p = bars[i].close;
+    return Math.max(b.high - b.low, Math.abs(b.high - p), Math.abs(b.low - p));
+  });
+  const slice = trs.slice(-n);
+  return slice.reduce((a, b) => a + b, 0) / slice.length;
 }
 
 export function pullback(bars5, o = {}) {

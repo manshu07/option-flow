@@ -986,6 +986,16 @@ export function createArchiveService({ scanDir, providerId, archiveRoot = path.j
       const payload = await readIndexedArchivePayload(archiveRoot, providerId, date);
       return { minutesIndex: payload.minutesIndex, minutes: payload.minutes };
     },
+    // Futures candles for named symbols straight from the archive (CTE Quick
+    // View 2027-01-01): raw futures/<SYM>.json is pruned by retention, so
+    // anything needing last-6-session intraday history reads here.
+    readSessionFutures: async (date, symbols) => {
+      requireDate(date);
+      const payload = await readIndexedArchivePayload(archiveRoot, providerId, date);
+      const picked = {};
+      for (const symbol of symbols) if (payload.futures?.[symbol]) picked[symbol] = payload.futures[symbol];
+      return { date, futures: picked };
+    },
     manifest: async date => {
       requireDate(date);
       const payload = await readIndexedArchivePayload(archiveRoot, providerId, date);

@@ -268,7 +268,7 @@ import { hoursLeft, tokenReminder } from './tokenWatch.mjs';
 import { formatHistoryRefreshSummary, futureCaptureBelowCoverage, historyRefreshDue, runHistoryRefresh, istParts } from './historyRefresh.mjs';
 import { mcxEveningBrief, mcxWatchPoll } from './mcx.mjs';
 import { recordCtePath } from './cte.mjs';
-import { cteFullForCard } from './cteData.mjs';
+import { cteFullForCard, cteQuickView } from './cteData.mjs';
 import { flipDue } from './cteFlip.mjs';
 import { ivRankForCard } from './ivRankData.mjs';
 import { sendTelegram } from './telegram.mjs';
@@ -1931,6 +1931,44 @@ async function handle(req, res) {
     }
   }
 
+  const cteMatch = p.match(/^\/api\/cte\/([A-Z0-9&-]+)$/i);
+  if (cteMatch) {
+    // COFORGE-layout Quick View (owner 2027-01-01): pine Quick View rows served
+    // per instrument from the backend — Signal / Score+Size / Macro / Medium /
+    // ADX+Cross / ATR levels. Raw intraday first; retention prunes raw dirs,
+    // so thin history falls back to the last ~8 sessions' archives (zero REST).
+    const symbol = cteMatch[1].toUpperCase();
+    const session = getLatestTradingSessionDate(new Date(now()));
+    let body = cteQuickView(SCAN_DIR, process.cwd(), { symbol, session });
+    if ((!body.enough || (body.intradayBars ?? 0) < 30) && typeof archive?.readSessionFutures === 'function') {
+      log(`cte archive fallback: ${symbol} raw bars ${body.intradayBars} — reading last 8 sessions from archives`);
+      try {
+        const candles = [];
+        for (let back = 0; back < 8 && candles.length < 400; back++) {
+          const d = new Date(now() - back * 86_400_000);
+          const day = getLatestTradingSessionDate(d);
+          if (candles.some(c => String(new Date(c.at + 5.5 * 3600_000)).startsWith(day))) continue;
+          const sess = await archive.readSessionFutures(String(day).slice(0, 10), [symbol]).catch(() => null);
+          if (!sess) continue; // today has no archive yet — skip the day, keep the sweep
+          const months = sess.futures?.[symbol]?.months ?? [];
+          for (const month of months) {
+            for (const c of month.candles ?? []) {
+              const ist = new Date(c.at + 5.5 * 3600_000);
+              const hm = ist.toISOString().slice(11, 16);
+              if (hm < '09:15' || hm > '15:29') continue;
+              if (c.close <= 0) continue;
+              candles.push(c);
+            }
+          }
+        }
+        if (candles.length) {
+          candles.sort((a, b) => a.at - b.at);
+          body = cteQuickView(SCAN_DIR, process.cwd(), { symbol, session, intradayOverride: candles });
+        }
+      } catch { /* archive fallback best-effort */ }
+    }
+    return send(res, 200, body);
+  }
   if (p === '/api/health') {
     return send(res, 200, healthPayload(provider, state, capture, now()));
   }

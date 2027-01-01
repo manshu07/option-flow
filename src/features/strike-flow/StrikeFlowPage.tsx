@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CapsuleSegmented, type CapsuleOption } from '@/components/common/CapsuleSegmented';
 import { PageBar } from '@/components/chrome/PageBar';
 import { DayPanel } from '@/components/DayPanel';
+import { CteQuickView } from '@/components/CteQuickView';
 import { ThemeToggle } from '@/components/chrome/ThemeToggle';
 import { FlowBoard, type FlowLayout } from '../market-flow/FlowBoard';
 import { useFitScrollerHeight } from '@/hooks/useFitScrollerHeight';
@@ -68,6 +69,7 @@ export function StrikeFlowPage({ universe, tabs }: StrikeFlowPageProps) {
   const layout: FlowLayout = wider ? 'diagram' : wide ? 'desktop' : phone ? 'phone' : 'tablet';
   const fits = layout === 'desktop' || layout === 'diagram';
   const [scope, setScope] = useState('all-indices');
+  const [cteSymbol, setCteSymbol] = useState('NIFTY');
   const [stock, setStock] = useState('');
   // The board reads the day window, exactly like Order Flow's own board.
   const window: FlowWindow = 'day';
@@ -256,6 +258,16 @@ export function StrikeFlowPage({ universe, tabs }: StrikeFlowPageProps) {
       <h1 className="is-visually-hidden">Option Board · Momentum Flow</h1>
       <PageBar current="Option Board" crumbs={false} className="oi-design ui-flow-pagebar">{bar}</PageBar>
       <DayPanel compact />
+      <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap', margin: '6px 0' }}>
+        <CteQuickView symbol={cteSymbol} />
+        <input
+          aria-label="CTE instrument"
+          value={cteSymbol}
+          onChange={event => setCteSymbol(event.target.value.toUpperCase().replace(/[^A-Z0-9&-]/g, ''))}
+          placeholder="Instrument (e.g. COFORGE)"
+          style={{ fontSize: 12, padding: '4px 8px', border: '1px solid #1A2744', borderRadius: 6, background: '#0D1B2A', color: '#cfd8dc', width: 180 }}
+        />
+      </div>
       {subTab === 'option-board' && !loading && !failed && <GammaOverlay profiles={gammaProfiles} />}
 
       {subTab === 'contracts-screener' ? (

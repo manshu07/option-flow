@@ -69,3 +69,24 @@ export function cteFullForCard(scanDir, root, { symbol, session, bias, now = Dat
     return { enough: false, score: null, grade: null, action: 'CTE v3.2.2 warming — insufficient captured history' };
   }
 }
+
+/** COFORGE-screenshot Quick View (owner 2027-01-01): Signal / Score+Size /
+ * Macro / Medium / ADX+Cross — pine Quick View rows served from the backend
+ * so the dashboard can render it per instrument. */
+export function cteQuickView(scanDir, root, { symbol, session, now = Date.now(), intradayOverride = null }) {
+  try {
+    const intraday = Array.isArray(intradayOverride) && intradayOverride.length ? intradayOverride : loadIntraday6(scanDir, session, symbol);
+    const daily = loadDailyCloses(root, symbol);
+    const result = cteFull({ intraday, daily });
+    return {
+      enough: true, symbol, session: String(session).slice(0, 10),
+      score: result.score, max: result.max, size: result.size, dir: result.dir,
+      intradayBars: Array.isArray(intraday) ? intraday.length : 0,
+      quickView: result.quickView, pullback: result.pullback, elder: result.elder,
+      perTf: Object.fromEntries(Object.entries(result.perTf).map(([k, v]) => [k, { dir: v.dir, enough: v.enough }])),
+      computedAt: now,
+    };
+  } catch (error) {
+    return { enough: false, symbol, intradayBars: 0, action: 'CTE v3.2.2 warming — insufficient captured history', reason: String(error?.message || error) };
+  }
+}
