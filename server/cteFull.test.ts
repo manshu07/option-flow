@@ -43,7 +43,7 @@ describe('cteFull Quick View (COFORGE-layout parity, owner 2027-01-01)', () => {
   it('bearish trend: SELL signal with mirrored levels', () => {
     const r = cteFull({ intraday: trend(300, -0.6, 7500), daily: dailyTrend(300, -0.6, 250) });
     expect(r.dir).toBe('bearish');
-    expect(['SELL', 'STRONG SELL', '◆ WAIT']).toContain(r.quickView.signal);
+    expect(['⬇ SELL', '⬇⬇ STRONG SELL', '◆ WAIT']).toContain(r.quickView.signal);
     expect(r.quickView.macroBull).toBe(0);
     const l = r.quickView.levels!;
     expect(l.sl).toBeGreaterThan(l.entry);

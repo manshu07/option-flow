@@ -219,10 +219,16 @@ export function cteFull({ intraday, daily, o = {} }) {
   for (const [tf, bars] of Object.entries(tfs)) {
     const oTf = (tf === 'W' || tf === 'M') ? oW : o;
     const v = tfVerdict(bars, oTf);
-    perTf[tf] = { dir: v.dir, layers: v.layers, bars: v.core.enough ? v.core.bars : 0, adx: v.core.enough ? v.core.adx : null, enough: v.core.enough || v.layers.gmma != null || v.layers.ma1 != null, relaxWarm: tf === 'W' || tf === 'M' };
+    // Pine v3.2.2 SECTION 9B: the weighted score counts ONLY the CTE core
+    // Strong Bull/Bear state (_sb/_sbr = EMA cascade AND WMA cascade) — NOT
+    // the 5-layer verdict. TV COFORGE 10:16: 30m(3)+1H(4)+Weekly(7) = 14/36
+    // Qtr while the 5-layer verdicts were still neutral. Matches pine.
+    const sb = v.core.enough ? (v.core.emaBull && v.core.wmaBull) : false;
+    const sbr = v.core.enough ? (v.core.emaBear && v.core.wmaBear) : false;
+    perTf[tf] = { dir: v.dir, sb, sbr, layers: v.layers, bars: v.core.enough ? v.core.bars : 0, adx: v.core.enough ? v.core.adx : null, adxState: v.core.enough ? v.core.adxState : null, enough: v.core.enough || v.layers.gmma != null || v.layers.ma1 != null, relaxWarm: tf === 'W' || tf === 'M' };
     if (!perTf[tf].enough) continue;
-    if (v.dir > 0) { score += TF_WEIGHT[tf]; bullVotes += 1; }
-    else if (v.dir < 0) { score += TF_WEIGHT[tf]; bearVotes += 1; }
+    if (sb) { score += TF_WEIGHT[tf]; bullVotes += 1; }
+    else if (sbr) { score += TF_WEIGHT[tf]; bearVotes += 1; }
   }
   const bull = bullVotes > bearVotes;
   const elder = perTf.M?.dir && perTf.W?.dir && perTf.M.dir === perTf.W.dir ? { veto: perTf.M.dir, blocked: bull ? 'short' : 'long' } : null;
@@ -232,10 +238,10 @@ export function cteFull({ intraday, daily, o = {} }) {
   else if (score >= 12) size = 'Quarter';
   // ── Quick View (owner pine v3.2.2 dashboard parity, COFORGE-layout, 2027-01-01) ──
   const dir = bull ? 'bullish' : 'bearish';
-  const macroBull = (perTf.M?.dir > 0 ? 1 : 0) + (perTf.W?.dir > 0 ? 1 : 0) + (perTf.D?.dir > 0 ? 1 : 0);
-  const macroBear = (perTf.M?.dir < 0 ? 1 : 0) + (perTf.W?.dir < 0 ? 1 : 0) + (perTf.D?.dir < 0 ? 1 : 0);
-  const mediumBull = (perTf['240']?.dir > 0 ? 1 : 0) + (perTf['60']?.dir > 0 ? 1 : 0);
-  const mediumBear = (perTf['240']?.dir < 0 ? 1 : 0) + (perTf['60']?.dir < 0 ? 1 : 0);
+  const macroBull = (perTf.M?.sb ? 1 : 0) + (perTf.W?.sb ? 1 : 0) + (perTf.D?.sb ? 1 : 0);
+  const macroBear = (perTf.M?.sbr ? 1 : 0) + (perTf.W?.sbr ? 1 : 0) + (perTf.D?.sbr ? 1 : 0);
+  const mediumBull = (perTf['240']?.sb ? 1 : 0) + (perTf['60']?.sb ? 1 : 0);
+  const mediumBear = (perTf['240']?.sbr ? 1 : 0) + (perTf['60']?.sbr ? 1 : 0);
   const row5 = tfs['5'] ? tfVerdict(tfs['5'], o) : null;
   const ax = row5?.core?.adxState ?? null;
   const b5 = tfs['5'];
